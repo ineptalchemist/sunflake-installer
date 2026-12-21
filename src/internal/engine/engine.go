@@ -37,7 +37,8 @@ type Paths struct {
 	IsoRepos string // the private inputs on the medium
 	// InstallerLabel is the by-label link to the installer medium.
 	InstallerLabel string
-	// WrapperPath is _disko-wrapper.nix on the medium.
+	// WrapperPath is _disko-wrapper.nix on the medium, staged by the ISO
+	// outside the sunflake tree.
 	WrapperPath string
 	// Target is the mounted system, /mnt.
 	Target        string
@@ -53,16 +54,18 @@ func DefaultPaths() Paths {
 	state := "/run/sunflake"
 	iso := "/iso/sunflake"
 	return Paths{
-		StateDir:       state,
-		LogFile:        state + "/install.log",
-		FlakeDir:       state + "/flake",
-		DiskNix:        state + "/disk.nix",
-		DoneFile:       state + "/done",
-		UEFIDir:        "/sys/firmware/efi",
-		IsoRoot:        iso,
+		StateDir: state,
+		LogFile:  state + "/install.log",
+		FlakeDir: state + "/flake",
+		DiskNix:  state + "/disk.nix",
+		DoneFile: state + "/done",
+		UEFIDir:  "/sys/firmware/efi",
+		IsoRoot:  iso,
+		// The rig sources and the installer's own files sit next to the
+		// sunflake tree on the medium, not inside it.
 		IsoRepos:       "/iso/repos",
 		InstallerLabel: "/dev/disk/by-label/sunflake-installer",
-		WrapperPath:    iso + "/modules/installer/_disko-wrapper.nix",
+		WrapperPath:    "/iso/installer/disko-wrapper.nix",
 		Target:         "/mnt",
 		PasswordsFile:  "/mnt/var/lib/sunflake/initial-passwords",
 		PasswordsDir:   "/mnt/var/lib/sunflake",

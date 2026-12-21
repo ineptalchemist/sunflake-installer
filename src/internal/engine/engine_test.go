@@ -39,7 +39,7 @@ func testPaths(dir string) Paths {
 	p.DoneFile = p.StateDir + "/done"
 	p.IsoRoot = filepath.Join(dir, "iso", "sunflake")
 	p.IsoRepos = filepath.Join(dir, "iso", "repos")
-	p.WrapperPath = p.IsoRoot + "/modules/installer/_disko-wrapper.nix"
+	p.WrapperPath = filepath.Join(dir, "iso", "installer", "disko-wrapper.nix")
 	p.Target = filepath.Join(dir, "mnt")
 	p.PasswordsDir = p.Target + "/var/lib/sunflake"
 	p.PasswordsFile = p.PasswordsDir + "/initial-passwords"
@@ -151,7 +151,7 @@ func TestDiskWrapper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `import /iso/sunflake/modules/installer/_disko-wrapper.nix { device = "/dev/nvme0n1"; hostDisko = /iso/sunflake/modules/hosts/tower/_disko.nix; }` + "\n"
+	want := `import /iso/installer/disko-wrapper.nix { device = "/dev/nvme0n1"; hostDisko = /iso/sunflake/modules/hosts/tower/_disko.nix; }` + "\n"
 	if got != want {
 		t.Errorf("wrapper =\n%s\nwant\n%s", got, want)
 	}
@@ -352,7 +352,7 @@ func fixture(t *testing.T) (Paths, *fakeRunner) {
 	for _, path := range []string{
 		p.IsoRoot + "/flake.nix",
 		p.IsoRoot + "/modules/hosts/tower/_disko.nix",
-		p.IsoRoot + "/modules/installer/_disko-wrapper.nix",
+		p.WrapperPath,
 		p.IsoRepos + "/buddybox",
 		p.IsoRepos + "/ricebuddy",
 	} {

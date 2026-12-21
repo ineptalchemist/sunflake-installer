@@ -119,7 +119,7 @@ let
       }
       {
         source = ./disko-wrapper.nix;
-        target = "/sunflake/modules/installer/_disko-wrapper.nix";
+        target = "/installer/disko-wrapper.nix";
       }
     ]
     ++ map (r: {
