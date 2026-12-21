@@ -26,6 +26,8 @@ on the same tty, and Ctrl-Alt-F2 opens another for `nmcli` or a look around.
 | --- | --- |
 | `installerIso` | the install medium (live system, tty1 autostart, volume ID `sunflake-installer`) |
 | `installerSshIso` | the same ISO plus sshd on port 2222 with the two throwaway debug keys |
+| `nixosConfigurations.installer` | the live system `installerIso` is built from |
+| `nixosConfigurations.installer-ssh` | the live system `installerSshIso` is built from |
 | `packages.x86_64-linux.sunflake-install` | the Go installer program (its check runs `go test`) |
 | `devShells.x86_64-linux.installer` | Go + gopls for working on `src/` |
 | `checks.x86_64-linux.installer` | the host-contract check: wrapper shape, LUKS table, first-boot wiring |
