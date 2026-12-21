@@ -1,0 +1,12 @@
+# nix build outputs
+result
+result-*
+
+# Go build output
+*.test
+*.out
+/installer
+/src/installer
+
+# local go build cache
+.gocache/
