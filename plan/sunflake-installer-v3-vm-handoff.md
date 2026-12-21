@@ -17,7 +17,7 @@ writing a real USB or touching a real disk.
 - CLI/TUI package: `.#packages.x86_64-linux.sunflake-install`.
 - Installable host profiles: `tower-amd` (listed first) and `tower-nvidia`.
 - VM tests: top-level `.#installerTests.smoke` and
-  `.#installerTests.e2e`, defined in `modules/checks/installer-vm/default.nix`.
+  `.#installerTests.e2e`, defined in `nix/tests/vm.nix`.
 - The tests require KVM. The current sandbox has no usable `/dev/kvm`, so they
   have only been evaluated here, not run.
 - The ISO and both tower system closures have built. Go unit tests and `go vet`
@@ -98,7 +98,7 @@ the VM if available. Do not weaken assertions merely to make the test green.
 - For a TUI/unit issue, run:
 
   ```sh
-  nix develop .#installer -c sh -c 'cd modules/installer/src && go test ./... && go vet ./...'
+  nix develop .#installer -c sh -c 'cd src && go test ./... && go vet ./...'
   ```
 - For Nix evaluation, run `nix eval .#installerTests --apply builtins.attrNames`
   and evaluate the relevant test `.drvPath` before rebuilding.

@@ -133,13 +133,13 @@ Acceptance for this task:
 
 ## Task 2 — installer script changes
 
-`modules/installer/sunflake-install.sh`:
+`sunflake-install.sh`:
 
 1. Keep the generated-secret receipt but **only generate the user password**
    (and the LUKS passphrases). Root is chosen at the `nixos-install` prompt.
    - The receipt says: “Root password: you will be prompted after the install.”
 2. Add `openssl` to the `sunflakeInstall` runtime inputs in
-   `modules/installer/default.nix`.
+   `nix/iso.nix`.
 3. After `nixos-install`, compute and write the hashed entry:
 
 ```sh
@@ -191,7 +191,7 @@ test -e /mnt/nix/var/nix/profiles/system
 
 ## Task 3 — ISO wiring
 
-`modules/installer/default.nix`:
+`nix/iso.nix`:
 
 - `sunflakeInstall` runtime inputs: add `pkgs.openssl`.
 - The target closure now includes `modules/features/firstboot` through
@@ -233,7 +233,7 @@ Run all of these before writing the laptop USB.
 
 1. Static:
    ```sh
-   shellcheck modules/installer/sunflake-install.sh
+   shellcheck sunflake-install.sh
    nix fmt -- --ci
    nix flake check
    nix build .#installerIso
@@ -327,7 +327,7 @@ Run all of these before writing the laptop USB.
 
 - `flake.nix` has the `lanzaboote` input.
 - `modules/features/secureboot/*` exists.
-- `modules/installer/sunflake-install.sh` has the `recursiveUpdate` wrapper,
+- `sunflake-install.sh` has the `recursiveUpdate` wrapper,
   `--yes-wipe-all-disks`, the root prompt (no `--no-root-passwd`), the hashed
   user-password staging, and no pre-boot `chpasswd`.
 - `modules/features/firstboot` exists and is imported by `portable`.

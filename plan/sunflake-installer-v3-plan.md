@@ -40,12 +40,12 @@ is typed at a shell unless something goes wrong.
 
 | path | role |
 | --- | --- |
-| `modules/installer/default.nix` | flake-parts module: the host table, the package, a dev shell, `nixosConfigurations.installer`, top-level `installerIso` |
-| `modules/installer/_package.nix` | `buildGoModule` for the program (underscore: not a module) |
-| `modules/installer/src/` | the Go module: `cmd`-less `main` + `internal/{engine,tui,hosts,…}` |
-| `modules/installer/_disko-wrapper.nix` | plain-Nix wrapper: sets the disk device and a `passwordFile` per LUKS device |
-| `modules/checks/installer/default.nix` | asserts the wrapper's shape for every installable host |
-| `modules/checks/installer-vm/default.nix` | VM tests under `flake.installerTests` (not `checks`: they need KVM) |
+| `nix/iso.nix` | flake-parts module: the host table, the package, a dev shell, `nixosConfigurations.installer`, top-level `installerIso` |
+| `nix/package.nix` | `buildGoModule` for the program (underscore: not a module) |
+| `src/` | the Go module: `cmd`-less `main` + `internal/{engine,tui,hosts,…}` |
+| `nix/disko-wrapper.nix` | plain-Nix wrapper: sets the disk device and a `passwordFile` per LUKS device |
+| `nix/checks/host-contract.nix` | asserts the wrapper's shape for every installable host |
+| `nix/tests/vm.nix` | VM tests under `flake.installerTests` (not `checks`: they need KVM) |
 
 `installerIso` stays a **top-level** flake output. Putting it under `packages`
 forces the installer while a host is evaluated (v1 root cause 6).
@@ -116,7 +116,7 @@ Paths are relative to the flake root on the ISO, `/iso/sunflake`.
    `hardwareConfig`.
 3. **Secrets**: each passphrase to `/run/sunflake/luks-<name>.pass` (`0600`);
    `/run/sunflake/disk.nix` is
-   `import /iso/sunflake/modules/installer/_disko-wrapper.nix { device = …; hostDisko = …; }`.
+   `import /iso/installer/disko-wrapper.nix { device = …; hostDisko = …; }`.
    Passphrases never appear in argv or the environment.
 4. **Evaluate before destroying**: `disko --dry-run …` on the wrapper.
 5. **Partition**: `disko --mode destroy,format,mount --yes-wipe-all-disks`.

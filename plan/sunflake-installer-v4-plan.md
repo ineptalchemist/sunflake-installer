@@ -61,16 +61,16 @@ type Options struct {
 
 | path | owner | role |
 | --- | --- | --- |
-| `modules/installer/src/internal/theme/` | tui-theme | palette, styles, banner |
-| `modules/installer/src/internal/tui/` | tui-theme | model + one file per screen |
-| `modules/installer/src/internal/engine/` | engine-progress | engine, steps, Event |
-| `modules/installer/src/internal/answers/`, `hosts/`, `lsblk/` | engine-progress | shared inputs |
-| `modules/installer/default.nix`, `_package.nix`, `_disko-wrapper.nix` | lead | flake-parts module |
-| `modules/checks/installer*/`, `docs/install.md` | lead | checks and docs |
+| `src/internal/theme/` | tui-theme | palette, styles, banner |
+| `src/internal/tui/` | tui-theme | model + one file per screen |
+| `src/internal/engine/` | engine-progress | engine, steps, Event |
+| `src/internal/answers/`, `hosts/`, `lsblk/` | engine-progress | shared inputs |
+| `nix/iso.nix`, `nix/package.nix`, `nix/disko-wrapper.nix` | lead | flake-parts module |
+| `nix/checks/`, `nix/tests/`, `docs/install.md` | lead | checks and docs |
 
 ## Checks
 
-- `nix develop .#installer -c sh -c 'cd modules/installer/src && go test ./...'`
+- `nix develop .#installer -c sh -c 'cd src && go test ./...'`
 - `nix build .#checks.x86_64-linux.installer`
 - `nix build .#installerTests.smoke` (KVM; boots the ISO, runs the engine with
   `--dry-run`)

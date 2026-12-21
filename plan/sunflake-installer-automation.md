@@ -115,7 +115,7 @@ Plus:
 
 ## Workstream 1 — installer script
 
-New file `modules/installer/sunflake-install.sh`, packaged as
+New file `sunflake-install.sh`, packaged as
 `pkgs.writeShellApplication { name = "sunflake-install"; }` (must be
 shellcheck-clean). Flow:
 
@@ -197,7 +197,7 @@ shellcheck-clean). Flow:
 
 ## Workstream 2 — ISO wiring
 
-In `modules/installer/default.nix`:
+In `nix/iso.nix`:
 
 ```nix
 services.getty.autologinUser = lib.mkForce "root"; # installation-device sets "nixos"
@@ -274,7 +274,7 @@ it prompting. Re-enroll after firmware/dbx changes with `--wipe-slot=tpm2`.
 
 ## Workstream 5 — tests (before the laptop)
 
-1. `shellcheck modules/installer/sunflake-install.sh`; `nix fmt -- --ci`;
+1. `shellcheck sunflake-install.sh`; `nix fmt -- --ci`;
    `nix flake check`; `nix build .#installerIso`.
 2. QEMU/OVMF, NVMe-backed disk, `SUNFLAKE_DISK=/dev/nvme0n1` (or config USB):
    boot the ISO, run the installer headless, confirm disko + `nixos-install` +

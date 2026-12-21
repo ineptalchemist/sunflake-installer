@@ -50,12 +50,12 @@ closure from the ISO store.
 - `modules/features/secureboot/sunflake-secureboot.sh`:
   - TPM2 PCR 7 enrollment for root (`/dev/nvme0n1p2`); optional `--vault`
     (`/dev/nvme0n1p3`); refuses unless `Secure Boot: enabled (user)`.
-- `modules/installer/sunflake-install.sh`:
+- `sunflake-install.sh`:
   - tty1 autostart, disk selection by typed name, generated xkcdpass secrets,
     receipt, disko wrapper, `nixos-install --system`, pre-boot `chpasswd`,
     repo copy, optional token, home-generation copy, poweroff.
   - Marker `/run/sunflake/started` written before any prompt.
-- `modules/installer/default.nix`:
+- `nix/iso.nix`:
   - `sunflakeInstall` as a `writeShellApplication`.
   - Autologin root; `/root/.bash_profile` execs the installer on tty1 only.
   - `isoImage.storeContents` includes installer + target + home generation.
@@ -134,7 +134,7 @@ closure from `cache.nixos.org`. With no network, every path is a DNS failure.
 The v1 install only appeared to work because the laptop had network, which
 silently downloaded the closure; the "offline" claim was never true.
 
-Fix in `modules/installer/sunflake-install.sh`: before `nixos-install`, copy the
+Fix in `sunflake-install.sh`: before `nixos-install`, copy the
 closure with `nix copy --no-check-sigs --to "local?root=/mnt" "$SYSTEM"`. `nix
 copy` reads the live store, so the copy is local; `nixos-install` then finds the
 closure in `/mnt` and downloads nothing. A `test -e "/mnt$SYSTEM"` guards it.
@@ -149,7 +149,7 @@ approach was abandoned on 2026-10-25. The installer ISO is now a minimal live
 system that carries the flake (`/iso/sunflake`) and the private inputs
 (`/iso/repos/*`) plus `disko`; it carries no pre-built system. The install is a
 normal `nixos-install --flake`, built from the sources on the stick with the
-network supplying the public packages. `modules/installer/sunflake-install.sh`
+network supplying the public packages. `sunflake-install.sh`
 and the `sunflakeInstall` derivation are gone.
 
 ## Root causes
@@ -193,7 +193,7 @@ and the automatic wrapper.
 
 In `~/projects/sunflake` (dirty, mostly staged; no commit):
 
-- `modules/installer/sunflake-install.sh` now has:
+- `sunflake-install.sh` now has:
   - the `recursiveUpdate` wrapper (verified to evaluate with `content.type = "gpt"`);
   - `--yes-wipe-all-disks`;
   - the v2 account flow (root prompt, hashed user password staged for first boot);
@@ -207,8 +207,8 @@ In `~/projects/sunflake` (dirty, mostly staged; no commit):
 
 ## Files and artifacts to preserve
 
-- `modules/installer/sunflake-install.sh` — v1 script; v2 starts from it.
-- `modules/installer/default.nix` — ISO wiring and top-level output.
+- `sunflake-install.sh` — v1 script; v2 starts from it.
+- `nix/iso.nix` — ISO wiring and top-level output.
 - `modules/features/secureboot/*` — keep; works.
 - `plan/sunflake-installer-automation.md` — v1 design; superseded for the
   password flow.
