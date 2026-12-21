@@ -8,7 +8,7 @@
 #
 # The installer writes a one-line file that calls it:
 #
-#   import /iso/sunflake/modules/installer/_disko-wrapper.nix {
+#   import /iso/installer/disko-wrapper.nix {
 #     device = "/dev/nvme0n1";
 #     hostDisko = /iso/sunflake/modules/hosts/tower-amd/_disko.nix;
 #   }
@@ -16,7 +16,7 @@
 # Every partition whose content is a LUKS device gets a `passwordFile`, so the
 # two passphrases come from files under /run instead of an interactive prompt.
 # The LUKS device's `name` is the suffix, which is what the installer's host
-# table must agree with (`modules/checks/installer` asserts that it does).
+# table must agree with (`nix/checks/host-contract.nix` asserts that it does).
 #
 # The underscore is load-bearing: import-tree skips paths containing `/_`.
 { device, hostDisko }:
