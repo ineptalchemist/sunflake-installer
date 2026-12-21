@@ -56,11 +56,6 @@ let
     text = builtins.readFile ../bin/sunflake-ask.sh;
   };
 
-  # disko's plain-file mode evaluates a wrapper that must not use the module
-  # system; nix/checks/host-contract.nix asserts its shape for every host
-  # above. Staged at /iso/installer/disko-wrapper.nix.
-  diskoWrapper = ./disko-wrapper.nix;
-
   # The live system both ISOs share. The ssh variant adds a server and a key.
   installerLive = { pkgs, ... }: {
     # The minimal CD does not enable flakes globally. `nixos-install
