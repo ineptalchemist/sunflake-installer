@@ -16,6 +16,7 @@ in
       }
       ''
         cp -r ${src} ./src
+        chmod -R u+w ./src
         cd ./src
         gofmt -l . > unformatted.txt
         if [ -s unformatted.txt ]; then
