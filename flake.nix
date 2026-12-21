@@ -61,10 +61,13 @@
 
       formatter.${system} = pkgs.nixfmt-tree;
 
-      # Host contract, plus the Go source checks (`go test` runs inside the
-      # sunflake-install package check).
+      # Host contract, plus the Go source checks: `sunflake-install` runs
+      # `go test` (buildGoModule's check), and gofmt/go vet cover the rest.
       checks.${system} =
         (import ./nix/checks/host-contract.nix { inherit inputs; })
+        // {
+          sunflake-install = sunflakeInstall;
+        }
         // (import ./nix/checks/go.nix {
           inherit pkgs;
           src = ./src;
