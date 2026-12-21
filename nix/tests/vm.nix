@@ -419,6 +419,14 @@ in
 
       machine = boot_iso()
 
+      with subtest("the disko wrapper is staged on the ISO"):
+          # The engine imports /iso/installer/disko-wrapper.nix (src/internal/
+          # engine DefaultPaths); a real install fails if the ISO content entry
+          # ever stops staging it. Existence only: its shape is what
+          # nix/checks/host-contract.nix asserts for every host.
+          out, rc = sh(machine, "test -f /iso/installer/disko-wrapper.nix")
+          assert rc == 0, f"/iso/installer/disko-wrapper.nix is not on the ISO:\n{out}"
+
       with subtest("the host table is JSON and offers tower-amd"):
           out, rc = sh(machine, "sunflake-install hosts")
           assert rc == 0, f"sunflake-install hosts exited {rc}:\n{out}"
