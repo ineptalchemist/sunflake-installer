@@ -317,7 +317,7 @@ let
             + ['printf %s ' + encoded[i:i + 76] + ' ' + ('>' if i == 0 else '>>') + ' /tmp/sunflake-test.b64' for i in range(0, len(encoded), 76)]
             + [
                 "base64 -d /tmp/sunflake-test.b64 > /tmp/sunflake-test.sh",
-                "bash /tmp/sunflake-test.sh > /tmp/sunflake-test.out 2>&1",
+                "bash /tmp/sunflake-test.sh </dev/null > /tmp/sunflake-test.out 2>&1",
                 'cat /tmp/sunflake-test.rc /tmp/sunflake-test.out; echo; echo __E""ND__',
             ]
         )
@@ -367,6 +367,32 @@ let
             except AssertionError:
                 time.sleep(10)
         raise AssertionError(f"could not log in as {user} on the serial console")
+
+
+    def login_prompt(m: QemuMachine, user: str, password: str) -> None:
+        """Log in at the installed system's serial login prompt.
+
+        Wait for the getty's full banner first, then for the PAM/login startup
+        to settle after the username. The password prompt is printed without a
+        newline and echo is only turned off when login reaches it, so typing a
+        password too early would echo the secret into the serial log (or feed
+        it as the next username). The generous fixed pauses avoid that race;
+        a failure here is raised rather than retrying with the secret.
+        """
+        wait_log(m, r"Run 'nixos-help' for the NixOS manual\.", 0, 300)
+        time.sleep(2)
+        start = len(m.get_console_log())
+        m.send_console(user + "\n")
+        time.sleep(5)
+        m.send_console(password + "\n")
+        time.sleep(3)
+        m.send_console('echo __LO""GIN__$(id -un)\n')
+        wait_log(
+            m,
+            r"(?m)^" + ANSI_LEAD + r"__LOGIN__" + re.escape(user) + ANSI_TRAIL + r"$",
+            start,
+            90,
+        )
 
 
     def unlock(m: QemuMachine, passphrases: list[tuple[str, str]]) -> int:
@@ -602,7 +628,7 @@ let
         assert "disk-main-vault" not in transcript, "the vault was asked for at boot"
 
     with subtest("/data is absent after boot: the vault stayed closed"):
-        login(target, "user", USER_PASS)
+        login_prompt(target, "user", USER_PASS)
         out, rc = sh(target, "id -un")
         assert rc == 0 and out.strip() == "user", f"id -un printed {out!r}"
         out, rc = sh(target, "hostname")
@@ -632,27 +658,55 @@ let
             )
             print("VAULT ON DEMAND FAILED:", vaultFailure)
         else:
-            start = len(target.get_console_log())
-            target.send_console("sudo systemctl start systemd-cryptsetup@vault.service\n")
-            # sudo asks for user's password, then systemd-cryptsetup asks for the
-            # vault's. Both prompts end without a newline, so they are answered
-            # blind, with time between them.
-            time.sleep(10)
-            target.send_console(USER_PASS + "\n")
-            time.sleep(10)
-            target.send_console(VAULT + "\n")
-            time.sleep(10)
-            transcript = target.get_console_log()[start:]
             try:
+                # Type the documented unlock-and-mount line as one command, to
+                # the interactive shell. `sudo -k` makes the sudo password
+                # prompt certain; the first sudo then gets the user password
+                # and the service asks for the vault's passphrase. The second
+                # sudo (mount) reuses that fresh timestamp, so the prompts
+                # cannot get out of step with a sh() helper's piped input.
+                start = len(target.get_console_log())
+                target.send_console(
+                    'sudo -k; sudo systemctl start systemd-cryptsetup@vault.service && sudo mount /data; echo __VAULT""_OPEN_DONE__\n'
+                )
+                time.sleep(10)
+                target.send_console(USER_PASS + "\n")
+                time.sleep(10)
+                target.send_console(VAULT + "\n")
+                wait_log(
+                    target,
+                    r"(?m)^" + ANSI_LEAD + r"__VAULT_OPEN_DONE__" + ANSI_TRAIL + r"$",
+                    start,
+                    300,
+                )
+                transcript = target.get_console_log()[start:]
+
                 out, rc = sh(target, "test -e /dev/mapper/vault && echo open || echo closed")
                 assert "open" in out, f"the vault did not open:\n{out}\n{transcript}"
-                # sudo's timestamp is still valid: mount no longer asks.
-                out, rc = sh(target, "sudo mount /data && mountpoint -q /data && echo mounted")
-                assert "mounted" in out, f"/data did not mount:\n{out}"
-                out, rc = sh(target, "sudo sh -c 'echo lane > /data/lane-marker' && cat /data/lane-marker")
+                out, rc = sh(target, "mountpoint -q /data && echo mounted")
+                assert rc == 0 and "mounted" in out, f"/data did not mount:\n{out}"
+                # sudo's timestamp is still valid: no password prompt here.
+                # -n makes a surprise prompt fail at once instead of hanging.
+                out, rc = sh(target, "sudo -n sh -c 'echo lane > /data/lane-marker' && cat /data/lane-marker")
                 assert rc == 0 and "lane" in out, f"could not write and read /data:\n{out}"
-                out, rc = sh(target, "sudo umount /data; sudo systemctl stop systemd-cryptsetup@vault.service; findmnt -n /data || echo unmounted; test -e /dev/mapper/vault && echo open || echo closed")
-                assert "unmounted" in out and "closed" in out, f"the vault did not close again:\n{out}"
+
+                # The documented close line, again as one interactive command.
+                start = len(target.get_console_log())
+                target.send_console(
+                    'sudo -k; sudo umount /data && sudo systemctl stop systemd-cryptsetup@vault.service; echo __VAULT""_CLOSE_DONE__\n'
+                )
+                time.sleep(10)
+                target.send_console(USER_PASS + "\n")
+                wait_log(
+                    target,
+                    r"(?m)^" + ANSI_LEAD + r"__VAULT_CLOSE_DONE__" + ANSI_TRAIL + r"$",
+                    start,
+                    300,
+                )
+                transcript = target.get_console_log()[start:]
+
+                out, rc = sh(target, "findmnt -n /data || echo unmounted; test -e /dev/mapper/vault && echo open || echo closed")
+                assert "unmounted" in out and "closed" in out, f"the vault did not close again:\n{out}\n{transcript}"
             except AssertionError as e:
                 vaultFailure = e
                 print("VAULT ON DEMAND FAILED:", e)
@@ -665,7 +719,7 @@ let
         unlock_cryptroot(second, WRONG_CRYPTROOT, CRYPTROOT)
         transcript = console_text(second)
         assert "Cryptography Setup for vault" not in transcript, "the vault was asked for on the second boot"
-        login(second, "user", USER_PASS)
+        login_prompt(second, "user", USER_PASS)
         out, rc = sh(second, "findmnt -n /data || echo absent")
         assert "absent" in out, f"/data is mounted on the second boot:\n{out}"
         second.send_monitor_command("system_powerdown")
@@ -854,7 +908,7 @@ in
             unlock(target, [])
 
         with subtest("user can log in with the installer's password"):
-            login(target, "user", "user-login-d4")
+            login_prompt(target, "user", "user-login-d4")
             out, rc = sh(target, "id -un")
             assert rc == 0 and out.strip() == "user", f"id -un printed {out!r}"
             out, rc = sh(target, "hostname")
