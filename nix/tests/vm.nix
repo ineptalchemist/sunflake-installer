@@ -175,8 +175,8 @@ let
     import os
     import re
     import shutil
+    import socket
     import time
-    import urllib.request
 
     # What follows a newline before a command's first output byte: a terminal
     # emits control sequences when a line is accepted. bash's readline prints
@@ -197,11 +197,15 @@ let
     shutil.copyfile("${pkgs.OVMF.variables}", EFI_VARS)
 
 
+    # Nix builds set SSL_CERT_FILE=/no-cert-file.crt even with the sandbox off,
+    # so an HTTPS request from the builder fails certificate verification even
+    # when the network is fine. This preflight only asks whether the builder
+    # has a route; the VM checks the real HTTPS cache itself.
     def host_has_network() -> bool:
         try:
-            with urllib.request.urlopen("https://cache.nixos.org/nix-cache-info", timeout=20) as r:
-                return r.status == 200
-        except Exception:
+            with socket.create_connection(("cache.nixos.org", 443), timeout=20):
+                return True
+        except OSError:
             return False
 
 
