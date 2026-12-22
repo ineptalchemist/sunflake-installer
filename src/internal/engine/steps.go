@@ -271,27 +271,61 @@ func Plan(a answers.Answers, host *hosts.Host, table *hosts.Table, p Paths) []St
 	return steps
 }
 
+// vaultDevice is the LUKS device sunflake keeps out of stage 1: its storage
+// module sets `crypttabExtraOpts = [ "noauto" ]` because the vault only backs
+// /data, which is mounted on demand. Boot does not ask for it.
+const vaultDevice = "vault"
+
+// splitLuksDevices separates the LUKS devices boot unlocks from the vault.
+// Every device but the vault is asked for at boot; the vault is unlocked by
+// hand when /data is needed.
+func splitLuksDevices(devices []string) (boot []string, hasVault bool) {
+	for _, d := range devices {
+		if d == vaultDevice {
+			hasVault = true
+			continue
+		}
+		boot = append(boot, d)
+	}
+	return boot, hasVault
+}
+
+// bootPromptLine says which passphrases boot asks for.
+func bootPromptLine(boot []string) string {
+	if len(boot) == 1 {
+		return fmt.Sprintf("At boot you will be asked for the LUKS passphrase of `%s` only.", boot[0])
+	}
+	return fmt.Sprintf("At boot you will be asked for the LUKS passphrase of each of: `%s`.", strings.Join(boot, "`, `"))
+}
+
 // Receipt is what the human reads when the install is done. hostName is the
-// host's name in the flake.
+// host's name in the flake. It describes the boots, not the install: the
+// installer collected a passphrase for every LUKS device (disko needs both to
+// format), but only the devices stage 1 unlocks are asked for at boot.
 func Receipt(hostName string, host *hosts.Host) string {
+	boot, hasVault := splitLuksDevices(host.LuksDevices)
 	lines := []string{
 		fmt.Sprintf("sunflake is installed on this machine as %q.", hostName),
 		"",
 		"First boot:",
 	}
-	if len(host.LuksDevices) > 0 {
+	var steps []string
+	if len(boot) > 0 {
+		steps = append(steps, bootPromptLine(boot))
+	}
+	steps = append(steps,
+		"Log in as `user` with the user password you chose, or as `root`\n     with the root password. The first boot applies them.",
+		"Then run `rebuild home`.")
+	for i, step := range steps {
+		lines = append(lines, fmt.Sprintf("  %d. %s", i+1, step))
+	}
+	if hasVault {
 		lines = append(lines,
-			fmt.Sprintf("  1. You will be asked for %d LUKS passphrases, in this order: %s.",
-				len(host.LuksDevices), strings.Join(host.LuksDevices, ", ")),
-			"  2. Log in as `user` with the user password you chose, or as `root`",
-			"     with the root password. The first boot applies them.",
-			"  3. Then run `rebuild home`.",
-		)
-	} else {
-		lines = append(lines,
-			"  1. Log in as `user` with the user password you chose, or as `root`",
-			"     with the root password. The first boot applies them.",
-			"  2. Then run `rebuild home`.",
+			"",
+			fmt.Sprintf("`%s` is not unlocked at boot, so /data is not mounted. Unlock it on demand with its own passphrase:", vaultDevice),
+			"  sudo systemctl start systemd-cryptsetup@"+vaultDevice+".service && sudo mount /data",
+			"Close it again with:",
+			"  sudo umount /data && sudo systemctl stop systemd-cryptsetup@"+vaultDevice+".service",
 		)
 	}
 	lines = append(lines, "", "The repository is in ~/Projects/sunflake for `user`.")

@@ -703,7 +703,8 @@ func TestReviewRunAndResult(t *testing.T) {
 		t.Error("the answers file survived the run")
 	}
 	view = m.View()
-	for _, want := range []string{"The install finished", "Reboot", "Return to shell", "2 LUKS passphrases", "rebuild home"} {
+	// The box wraps long lines, so assert fragments that survive the wrap.
+	for _, want := range []string{"The install finished", "Reboot", "Return to shell", "LUKS passphrase of `cryptroot`", "is not unlocked at boot", "rebuild home"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the result screen is missing %q:\n%s", want, view)
 		}

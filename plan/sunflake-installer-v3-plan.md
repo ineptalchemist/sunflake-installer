@@ -133,8 +133,9 @@ Paths are relative to the flake root on the ISO, `/iso/sunflake`.
    (`0600`, root; directory `0700`).
 8. **Repository**: `/run/sunflake/flake` →
    `/mnt/home/user/Projects/sunflake`, writable, owned `1001:100`.
-9. **Verify**, write `/run/sunflake/done`, print the receipt (two LUKS prompts
-   at boot, the first-login passwords, then `rebuild home`).
+9. **Verify**, write `/run/sunflake/done`, print the receipt (one LUKS prompt
+   at boot, `cryptroot`; the vault is unlocked on demand for /data, the
+   first-login passwords, then `rebuild home`).
 
 `--dry-run` performs step 0 and prints steps 1–9 without running them.
 
@@ -167,7 +168,7 @@ tied to either tower's partition names.
 - `nix build .#installerTests.smoke` boots the ISO in QEMU, exits the TUI, and
   runs the engine with `--dry-run`. Minutes with KVM.
 - `nix build .#installerTests.e2e` installs `tower-amd` onto a blank disk, reboots,
-  enters the two passphrases and logs in. It downloads the whole `tower-amd`
+  enters the `cryptroot` passphrase and logs in. It downloads the whole `tower-amd`
   closure inside the VM, so it is opt-in and slow.
 
 Both VM tests need KVM; they are not under `checks`, so `rebuild check` still

@@ -55,10 +55,11 @@ nix build -L .#installerTests.smoke
 ```
 
 If smoke passes, run the end-to-end test. It installs `tower-amd` onto the
-blank virtual disk, reboots it, enters the two LUKS passphrases, and logs in as
-`user`. The test must fetch the system closure through QEMU user networking;
-the Nix build sandbox has no network, so disable sandboxing for this one build
-only:
+blank virtual disk, reboots it, enters the `cryptroot` passphrase, and logs in
+as `user`. (`vault` is not asked for at boot: sunflake marks it `noauto`, and
+/data is unlocked on demand with the vault passphrase.) The test must fetch
+the system closure through QEMU user networking; the Nix build sandbox has no
+network, so disable sandboxing for this one build only:
 
 ```sh
 nix build -L .#installerTests.e2e --option sandbox false

@@ -98,12 +98,37 @@ func TestWriteFileAndSecrets(t *testing.T) {
 	}
 }
 
-func TestReceiptMentionsThePassphrasesAndTheLogin(t *testing.T) {
+func TestReceiptSaysBootAsksForCryptrootOnly(t *testing.T) {
 	r := Receipt("tower", testTable().Hosts["tower"])
-	for _, want := range []string{"2 LUKS passphrases", "cryptroot, vault", "`user`", "`root`", "rebuild home", "~/Projects/sunflake"} {
+	for _, want := range []string{
+		"At boot you will be asked for the LUKS passphrase of `cryptroot` only.",
+		"`vault` is not unlocked at boot, so /data is not mounted",
+		"sudo systemctl start systemd-cryptsetup@vault.service && sudo mount /data",
+		"sudo umount /data && sudo systemctl stop systemd-cryptsetup@vault.service",
+		"`user`", "`root`", "rebuild home", "~/Projects/sunflake",
+	} {
 		if !strings.Contains(r, want) {
 			t.Errorf("receipt is missing %q:\n%s", want, r)
 		}
+	}
+	// The install collects both passphrases, but boot asks for one: the
+	// receipt must not promise a vault prompt.
+	for _, unwanted := range []string{"2 LUKS passphrases", "LUKS passphrases", "cryptroot, vault"} {
+		if strings.Contains(r, unwanted) {
+			t.Errorf("receipt still promises a boot prompt it will not get (%q):\n%s", unwanted, r)
+		}
+	}
+}
+
+func TestReceiptWithoutVaultDoesNotMentionUnlocking(t *testing.T) {
+	h := *testTable().Hosts["tower"]
+	h.LuksDevices = []string{"cryptroot"}
+	r := Receipt("tower", &h)
+	if !strings.Contains(r, "At boot you will be asked for the LUKS passphrase of `cryptroot` only.") {
+		t.Errorf("receipt is missing the single boot prompt:\n%s", r)
+	}
+	if strings.Contains(r, "systemd-cryptsetup") || strings.Contains(r, "/data") {
+		t.Errorf("a host without a vault gets vault instructions:\n%s", r)
 	}
 }
 
@@ -116,7 +141,9 @@ func TestReceiptForAnUnencryptedHostSkipsThePassphraseStep(t *testing.T) {
 			t.Errorf("receipt is missing %q:\n%s", want, r)
 		}
 	}
-	if strings.Contains(r, "LUKS") {
-		t.Errorf("unencrypted receipt mentions LUKS:\n%s", r)
+	for _, unwanted := range []string{"LUKS", "vault", "/data"} {
+		if strings.Contains(r, unwanted) {
+			t.Errorf("unencrypted receipt mentions %q:\n%s", unwanted, r)
+		}
 	}
 }
