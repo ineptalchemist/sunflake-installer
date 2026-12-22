@@ -46,5 +46,12 @@ environment, the log or the dry-run: they are written to 0600 files under
 passphrases and passwords (`nix/tests/vm.nix`) are throwaway fixtures for a
 blank virtual disk.
 
+The hardware lab runner (`sunflake-hwlab`, `docs/hwlab-runbook.md`) follows
+the same rule: passphrases live only in throwaway 0600 state under its state
+directory (never argv, environment, a log or this repository), and every
+artifact it keeps or mirrors to the results disk is scanned first for
+passphrases, key material, cryptsetup header dumps and the LUKS header magic.
+A hit refuses the artifact instead of saving it.
+
 No telemetry. No plaintext secrets are committed; keys and tokens stay outside
 Git.

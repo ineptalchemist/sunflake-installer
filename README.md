@@ -29,10 +29,12 @@ on the same tty, and Ctrl-Alt-F2 opens another for `nmcli` or a look around.
 | `nixosConfigurations.installer` | the live system `installerIso` is built from |
 | `nixosConfigurations.installer-ssh` | the live system `installerSshIso` is built from |
 | `packages.x86_64-linux.sunflake-install` | the Go installer program (its check runs `go test`) |
+| `packages.x86_64-linux.sunflake-hwlab` | the guarded hardware runner for the LUKS lab (not on the ISO) |
 | `devShells.x86_64-linux.installer` | Go + gopls for working on `src/` |
 | `checks.x86_64-linux.installer` | the host-contract check: wrapper shape, LUKS table, first-boot wiring |
 | `checks.x86_64-linux.luks-contract` | the LUKS boot contract (`plan/sunflake-installer-luks-acceptance.md`): one stage-1 prompt per boot-critical device, vault `noauto`, `/data` not mounted at boot |
 | `checks.x86_64-linux.go-fmt`, `.go-vet` | `gofmt -l` and `go vet ./...` over `src/` |
+| `checks.x86_64-linux.sunflake-hwlab` | the lab runner's tests: allowlist, approval refusal, serial parsing, locking, the secret scan |
 | `installerTests.{smoke,e2e,e2ePlain}` | VM tests of the built ISO (`nix build .#installerTests.smoke`) |
 
 ## What is on the ISO
@@ -68,15 +70,19 @@ tree (`${inputs.sunflake}/${host.diskoConfig}`), never from a sibling checkout.
 ## Repository layout
 
 - `src/` — the Go module (`sunflake/installer`): engine (`internal/engine`),
-  host table (`internal/hosts`), TUI (`internal/tui`), and the small
-  companions (`answers`, `lsblk`, `theme`).
+  host table (`internal/hosts`), TUI (`internal/tui`), the hardware lab
+  runner (`internal/hwlab`, `cmd/sunflake-hwlab`) and the small companions
+  (`answers`, `lsblk`, `theme`).
 - `nix/` — `iso.nix` (the live systems and ISOs), `package.nix`
-  (`sunflake-install`), `disko-wrapper.nix` (disko's plain-file wrapper),
+  (`sunflake-install`), `hwlab-package.nix` (`sunflake-hwlab`),
+  `disko-wrapper.nix` (disko's plain-file wrapper),
   `checks/host-contract.nix`, `checks/luks-contract.nix` (with its facts in
   `checks/luks-contract-facts.nix` and negative tests in
   `checks/luks-contract-selftest.sh`), `checks/go.nix`, `tests/vm.nix`.
 - `bin/sunflake-ask.sh` — the break-glass agent over curl and jq; no endpoint,
   no key: those are given on the machine.
+- `docs/hwlab-runbook.md` — the hardware runner's operator runbook, and
+  `docs/hwlab-dry-run.txt` its captured dry-run transcript.
 - `plan/` — the installer design notes, copied from sunflake.
 - `.github/workflows/ci.yml` — format, `nix flake check -L`, the ISO build,
   and the VM smoke test.

@@ -1,0 +1,114 @@
+# Dry-run transcript
+
+Captured on tower-amd-plain (the lab machine) with the real disks, on
+2026-12-21. Nothing below was executed: every command is read-only or a
+`--dry-run`, and the only files written were under a temporary
+`/tmp/hwlab-demo` state directory. The ISO hash is a placeholder
+(`sha256:1111...`); the commit is a short hash of this repository's tree.
+
+The disk letters are this boot's; the serials are what the runner acts on.
+
+```
+$ sunflake-hwlab inventory
+disks (identity is the serial; /dev/sdX is only a label):
+  sda   target   serial=ZFL22EVQ                                            ST2000DM008-2FR102               1863.0 GiB
+        links: /dev/disk/by-id/ata-ST2000DM008-2FR102_ZFL22EVQ /dev/disk/by-id/wwn-0x5000c500c563c3a0
+        on it: mounts=[] children=[part part part]
+  sdb   scratch  serial=PNY061822391501054BE                                PNY CS900 120GB SSD              111.8 GiB
+        links: /dev/disk/by-id/ata-PNY_CS900_120GB_SSD_PNY061822391501054BE /dev/disk/by-id/wwn-0x5f8db4c0618054be
+  sdc   system   serial=1919E18013E5                                        CT240BX500SSD1                   223.6 GiB
+        links: /dev/disk/by-id/ata-CT240BX500SSD1_1919E18013E5
+        on it: mounts=[/boot /srv /home /nix/store /nix /] children=[part part]
+  sdd   installer serial=071C567AAD1FE553                                    USB 3.2.1 FD                     29.0 GiB
+        links: /dev/disk/by-id/usb-PNY_USB_3.2.1_FD_071C567AAD1FE553-0:0
+        on it: mounts=[] children=[part part]
+  zram0 foreign  serial=                                                    ?                                7.8 GiB
+        on it: mounts=[[SWAP]] children=[]
+
+UEFI boot:
+  order=0003,0014,0017,0001,0016,0015 current=0001 next=-
+  0000 active         Windows Boot Manager 
+  0001 active         Linux Boot Manager \EFI\SYSTEMD\SYSTEMD-BOOTX64.EFI
+  0003 active         Linux Boot Manager \EFI\SYSTEMD\SYSTEMD-BOOTX64.EFI
+  0014 active         UEFI OS 
+  0015 active         UEFI: PNY USB 3.2.1 FD PMAP 
+  0016 active         UEFI: PNY USB 3.2.1 FD PMAP, Partition 2 
+  0017 active         UEFI OS 
+```
+
+## An unapproved wipe: refused
+
+```
+$ sunflake-hwlab run --dry-run --op wipe-target --state-dir /tmp/hwlab-demo --commit d4a415d --iso sha256:1111111111111111111111111111111111111111111111111111111111111111
+hardware run dry-run: op=wipe-target
+This plan changes a disk. Nothing below has been run.
+
+  [ALLOWED] inventory        sda serial=ZFL22EVQ ST2000DM008-2FR102 target children=part,part,part
+  [ALLOWED] inventory        sdb serial=PNY061822391501054BE PNY CS900 120GB SSD scratch
+  [ALLOWED] inventory        sdc serial=1919E18013E5 CT240BX500SSD1 system mounted=/boot,/srv,/home,/nix/store,/nix,/ children=part,part
+  [ALLOWED] inventory        sdd serial=071C567AAD1FE553 USB 3.2.1 FD installer children=part,part
+  [ALLOWED] inventory        zram0 serial= ? foreign mounted=[SWAP]
+  [ALLOWED] lock             take the one-run lock in /tmp/hwlab-demo
+  [REFUSED] approval         recorded human approval for `wipe-target serial=ZFL22EVQ commit=d4a415d iso=sha256:1111...`
+            -> no recorded human approval at /tmp/hwlab-demo/approval for `wipe-target serial=ZFL22EVQ commit=d4a415d iso=sha256:1111...`
+  [REFUSED] wipe             destroy the partitions and filesystems on /dev/disk/by-id/ata-ST2000DM008-2FR102_ZFL22EVQ (serial=ZFL22EVQ) -- a format, not a secure erase
+
+Refused, nothing would run:
+  - no recorded human approval at /tmp/hwlab-demo/approval for `wipe-target serial=ZFL22EVQ commit=d4a415d iso=sha256:1111...`
+
+The destructive format is a wipe of the disk, not a secure erase.
+exit: 2
+```
+
+## The same wipe, approved: allowed
+
+```
+$ sunflake-hwlab run --dry-run --op wipe-target --state-dir /tmp/hwlab-demo --commit d4a415d --iso sha256:1111...
+hardware run dry-run: op=wipe-target
+This plan changes a disk. Nothing below has been run.
+
+  [ALLOWED] inventory        sda serial=ZFL22EVQ ST2000DM008-2FR102 target children=part,part,part
+  [ALLOWED] inventory        sdb serial=PNY061822391501054BE PNY CS900 120GB SSD scratch
+  [ALLOWED] inventory        sdc serial=1919E18013E5 CT240BX500SSD1 system mounted=/boot,/srv,/home,/nix/store,/nix,/ children=part,part
+  [ALLOWED] inventory        sdd serial=071C567AAD1FE553 USB 3.2.1 FD installer children=part,part
+  [ALLOWED] inventory        zram0 serial= ? foreign mounted=[SWAP]
+  [ALLOWED] lock             take the one-run lock in /tmp/hwlab-demo
+  [ALLOWED] approval         recorded human approval for `wipe-target serial=ZFL22EVQ commit=d4a415d iso=sha256:1111...`
+  [ALLOWED] wipe             destroy the partitions and filesystems on /dev/disk/by-id/ata-ST2000DM008-2FR102_ZFL22EVQ (serial=ZFL22EVQ) -- a format, not a secure erase
+
+Allowed: every step above would run.
+exit: 0
+```
+
+## An approval for another disk: refused
+
+The approval named the running system disk's serial; it authorises nothing.
+
+```
+$ # an approval for another serial is not accepted
+
+Refused, nothing would run:
+  - the approval is for serial 1919E18013E5, not ZFL22EVQ
+
+The destructive format is a wipe of the disk, not a secure erase.
+exit: 2
+```
+
+## Install
+
+```
+$ sunflake-hwlab run --dry-run --op install --state-dir /tmp/hwlab-demo --commit d4a415d --iso sha256:1111...
+  ...
+  [REFUSED] approval         recorded human approval for `install serial=ZFL22EVQ commit=d4a415d iso=sha256:1111...`
+  [REFUSED] wipe             first provisioning: destroy /dev/disk/by-id/ata-ST2000DM008-2FR102_ZFL22EVQ (serial=ZFL22EVQ) -- a format, not a secure erase
+  [REFUSED] install          sunflake-install run on /dev/disk/by-id/ata-ST2000DM008-2FR102_ZFL22EVQ for host tower-amd
+  [REFUSED] boot-check       boot the installed disk from its own entry, with no installer medium
+```
+
+## Status
+
+```
+$ sunflake-hwlab status --state-dir /tmp/hwlab-demo
+lock holder: none (no record at /tmp/hwlab-demo/lock.holder)
+no runs recorded under /tmp/hwlab-demo/runs
+```

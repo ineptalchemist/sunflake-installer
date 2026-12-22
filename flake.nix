@@ -43,13 +43,19 @@
 
       iso = import ./nix/iso.nix { inherit self inputs; };
       sunflakeInstall = iso.sunflakeInstall;
+      # The guarded hardware runner for the LUKS lab: built and tested here,
+      # deliberately not part of the ISO.
+      hwlab = pkgs.callPackage ./nix/hwlab-package.nix { };
     in
     {
       nixosConfigurations = iso.nixosConfigurations;
       installerIso = iso.installerIso;
       installerSshIso = iso.installerSshIso;
 
-      packages.${system}.sunflake-install = sunflakeInstall;
+      packages.${system} = {
+        sunflake-install = sunflakeInstall;
+        sunflake-hwlab = hwlab;
+      };
 
       # Go for working on src/ (the engine and the TUI).
       devShells.${system}.installer = pkgs.mkShell {
@@ -68,6 +74,7 @@
         // (import ./nix/checks/luks-contract.nix { inherit inputs; })
         // {
           sunflake-install = sunflakeInstall;
+          sunflake-hwlab = hwlab;
         }
         // (import ./nix/checks/go.nix {
           inherit pkgs;

@@ -21,4 +21,10 @@ pkgs.buildGoModule {
   postInstall = ''
     mv "$out/bin/installer" "$out/bin/sunflake-install"
   '';
+
+  # Keep the lab runner (cmd/sunflake-hwlab) off the installer ISO: it is
+  # its own package (nix/hwlab-package.nix), and excludedPackages narrows
+  # only the build. The check phase still runs every package's tests,
+  # hwlab's included.
+  excludedPackages = [ "cmd/sunflake-hwlab" ];
 }
