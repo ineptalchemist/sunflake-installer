@@ -94,7 +94,7 @@ A hardware run outlives the process that started it, so state that must
 survive goes on disk, not in memory:
 
 1. **Results on sdb.** `provision-results` makes a small vfat filesystem
-   (label `sunflake-hwlab-results`) on the scratch disk. It is mounted on the
+   (label `sunflake-hw`) on the scratch disk. It is mounted on the
    running system and each run mirrors its record and scanned artifacts there
    under `<run-id>/`. The system disk is never a results location.
 2. **Arming the next boot.** `arm-boot --entry NNNN` sets the firmware's

@@ -341,7 +341,7 @@ func doApprove(stdout, stderr io.Writer, paths Paths, f flags) int {
 	o := Operation{Kind: kind, TargetSerial: f.serial, Commit: f.commit, ISO: f.iso}
 	// The approval is a human act: reading it from a terminal, not from a
 	// worker's pipe, is the point. Confirm the exact text.
-	fmt.Fprintf(stderr, "Record an approval for:\n  %s\non the machine that will run it? Type `approve %s` to confirm: ", o, o)
+	fmt.Fprintf(stderr, "Record an approval for:\n  %s\non the machine that will run it? Type `approve` to confirm: ", o)
 	var line string
 	if _, err := fmt.Scanln(&line); err != nil || line != "approve" {
 		fmt.Fprintln(stderr, "\nnot confirmed; no approval was recorded")

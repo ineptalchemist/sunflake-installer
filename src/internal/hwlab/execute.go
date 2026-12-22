@@ -124,7 +124,7 @@ func executeWith(stdout, stderr io.Writer, stateDir string, p RunPlan, ex Exec) 
 			}
 			if s.Kind == "provision-results" {
 				for _, argv := range [][]string{
-					{"mkfs.vfat", "-F", "32", "-n", "sunflake-hwlab-results", target},
+					{"mkfs.vfat", "-F", "32", "-n", ResultsLabel, target},
 				} {
 					fmt.Fprintf(stdout, "$ %s\n", strings.Join(argv, " "))
 					if err := ex.Run(argv...); err != nil {

@@ -126,6 +126,10 @@ func TestExecutorProvisionResultsFormatsOnlyScratch(t *testing.T) {
 	if len(ex.cmds) == 0 {
 		t.Fatal("the executor ran nothing")
 	}
+	if len(ResultsLabel) > 11 {
+		t.Fatalf("ResultsLabel %q is %d characters; vfat allows at most 11", ResultsLabel, len(ResultsLabel))
+	}
+	sawLabel := false
 	for _, argv := range ex.cmds {
 		joined := strings.Join(argv, " ")
 		if !strings.Contains(joined, ScratchSerial) {
@@ -134,6 +138,12 @@ func TestExecutorProvisionResultsFormatsOnlyScratch(t *testing.T) {
 		if strings.Contains(joined, TargetSerial) || strings.Contains(joined, SystemSerial) {
 			t.Errorf("a provision command touched another lab disk: %q", joined)
 		}
+		if joined == "mkfs.vfat -F 32 -n "+ResultsLabel+" "+DevPath(m.Inventory[1]) {
+			sawLabel = true
+		}
+	}
+	if !sawLabel {
+		t.Errorf("mkfs.vfat did not use the results label %q: %v", ResultsLabel, ex.cmds)
 	}
 	if _, err := os.Stat(ApprovalPath(dir)); !os.IsNotExist(err) {
 		t.Errorf("the approval was not consumed: %v", err)

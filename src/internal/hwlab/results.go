@@ -14,8 +14,9 @@ import (
 // `provision-results`) is mounted read-write and every run mirrors its record
 // and its scanned artifacts there under <run-id>/.
 
-// ResultsLabel is the filesystem label of the results area.
-const ResultsLabel = "sunflake-hwlab-results"
+// ResultsLabel is the filesystem label of the results area. FAT labels are
+// at most 11 characters.
+const ResultsLabel = "sunflake-hw"
 
 // ResultsDisk resolves the scratch disk, which is the only place results may
 // live. It never falls back to another disk.
