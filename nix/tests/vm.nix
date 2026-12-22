@@ -675,7 +675,18 @@ let
                 )
                 time.sleep(10)
                 target.send_console(USER_PASS + "\n")
-                time.sleep(10)
+                # Wait for systemd's wall notice announcing the vault prompt
+                # before typing the vault passphrase. The prompt itself has no
+                # newline; the wall notice proves the ask-password console
+                # agent is up and has taken the terminal (echo masked), so a
+                # slow service start cannot echo the passphrase.
+                wait_log(
+                    target,
+                    r"Password entry required for 'Please enter passphrase for disk disk-main-vault",
+                    start,
+                    300,
+                )
+                time.sleep(2)
                 target.send_console(VAULT + "\n")
                 wait_log(
                     target,
