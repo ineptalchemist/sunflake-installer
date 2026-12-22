@@ -1108,11 +1108,11 @@
         "zen-browser": "zen-browser"
       },
       "locked": {
-        "lastModified": 1797929457,
-        "narHash": "sha256-bsHzWiAJiiQVN3ZXaGDeQctpx4ZItveTt3E93+7c85g=",
+        "lastModified": 1797962207,
+        "narHash": "sha256-Gc+G4HxdDEhwooSJDUPjc8WAiU9YTWp4dZapRp4pDAw=",
         "owner": "ineptalchemist",
         "repo": "sunflake",
-        "rev": "9a49671ebf54bcadc4212a3343c8110756c0d7bd",
+        "rev": "83d9d0a10a621125193149ba02d0b0cf77b20f14",
         "type": "github"
       },
       "original": {
