@@ -65,6 +65,7 @@
       # `go test` (buildGoModule's check), and gofmt/go vet cover the rest.
       checks.${system} =
         (import ./nix/checks/host-contract.nix { inherit inputs; })
+        // (import ./nix/checks/luks-contract.nix { inherit inputs; })
         // {
           sunflake-install = sunflakeInstall;
         }
