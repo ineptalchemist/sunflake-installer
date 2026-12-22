@@ -42,6 +42,7 @@ type Request struct {
 type PlannedStep struct {
 	Kind    string // "inventory", "lock", "approval", "wipe", "install", ...
 	Detail  string // what it would do; never a secret
+	Path    string // the stable device path this step acts on, if any
 	Allowed bool   // false when the run is refused at this step
 	Reason  string // why it is refused
 }
@@ -223,6 +224,18 @@ func (p *RunPlan) stepsDisk(op OpKind) {
 		)
 	case OpWipe:
 		p.Writes = true
+		// Wipe existing child signatures before removing the partition
+		// table. Once the table is gone, disko cannot see the old children,
+		// and a recreated partition at the same offset would keep its old
+		// vfat/LUKS signature and skip formatting.
+		for _, child := range d.ChildPaths {
+			p.Steps = append(p.Steps, PlannedStep{
+				Kind:    "wipe-partition",
+				Path:    child,
+				Detail:  fmt.Sprintf("remove any filesystem/LUKS signature on %s (partition of %s)", child, d.ID()),
+				Allowed: len(p.Refusals) == 0,
+			})
+		}
 		p.Steps = append(p.Steps,
 			PlannedStep{Kind: "wipe", Detail: fmt.Sprintf("destroy the partitions and filesystems on %s (%s) -- a format, not a secure erase", dev, d.ID()), Allowed: len(p.Refusals) == 0},
 		)

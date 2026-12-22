@@ -76,7 +76,7 @@ func TestPlanWipeWithApproval(t *testing.T) {
 	for _, s := range p.Steps {
 		// The inventory lines are read-only discovery: they may name any
 		// disk. Only a step that acts may not be allowed to touch sdc.
-		writes := s.Kind == "wipe" || s.Kind == "install" || s.Kind == "boot-check" ||
+		writes := s.Kind == "wipe" || s.Kind == "wipe-partition" || s.Kind == "install" || s.Kind == "boot-check" ||
 			s.Kind == "provision-results"
 		if writes && s.Allowed && strings.Contains(s.Detail, SystemSerial) {
 			t.Errorf("a write step is allowed to touch the system disk: %+v", s)

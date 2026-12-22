@@ -103,6 +103,15 @@ func executeWith(stdout, stderr io.Writer, stateDir string, p RunPlan, ex Exec) 
 			continue
 		}
 		switch s.Kind {
+		case "wipe-partition":
+			run.Stage(StageWipe, "started", s.Detail)
+			_ = run.Save(stateDir)
+			fmt.Fprintf(stdout, "$ wipefs --all --force %s\n", s.Path)
+			if err := ex.Run("wipefs", "--all", "--force", s.Path); err != nil {
+				return fail(StageWipe, err)
+			}
+			run.Stage(StageWipe, "done", s.Detail)
+			_ = run.Save(stateDir)
 		case "wipe", "provision-results":
 			stage := StageWipe
 			if s.Kind == "provision-results" {

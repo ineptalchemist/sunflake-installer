@@ -30,10 +30,15 @@ func fixtureDisks() []lsblk.Disk {
 
 func fixtureByID() map[string][]string {
 	return map[string][]string{
-		"sda": {"/dev/disk/by-id/wwn-0x5000c500c563c3a0", "/dev/disk/by-id/ata-ST2000DM008-2FR102_ZFL22EVQ"},
-		"sdb": {"/dev/disk/by-id/wwn-0x5f8db4c0618054be", "/dev/disk/by-id/ata-PNY_CS900_120GB_SSD_PNY061822391501054BE"},
-		"sdc": {"/dev/disk/by-id/ata-CT240BX500SSD1_1919E18013E5"},
-		"sdd": {"/dev/disk/by-id/usb-PNY_USB_3.2.1_FD_071C567AAD1FE553-0:0"},
+		"sda":  {"/dev/disk/by-id/wwn-0x5000c500c563c3a0", "/dev/disk/by-id/ata-ST2000DM008-2FR102_ZFL22EVQ"},
+		"sda1": {"/dev/disk/by-id/ata-ST2000DM008-2FR102_ZFL22EVQ-part1"},
+		"sda2": {"/dev/disk/by-id/ata-ST2000DM008-2FR102_ZFL22EVQ-part2"},
+		"sdb":  {"/dev/disk/by-id/wwn-0x5f8db4c0618054be", "/dev/disk/by-id/ata-PNY_CS900_120GB_SSD_PNY061822391501054BE"},
+		"sdc":  {"/dev/disk/by-id/ata-CT240BX500SSD1_1919E18013E5"},
+		"sdc1": {"/dev/disk/by-id/ata-CT240BX500SSD1_1919E18013E5-part1"},
+		"sdc2": {"/dev/disk/by-id/ata-CT240BX500SSD1_1919E18013E5-part2"},
+		"sdd":  {"/dev/disk/by-id/usb-PNY_USB_3.2.1_FD_071C567AAD1FE553-0:0"},
+		"sdd1": {"/dev/disk/by-id/usb-PNY_USB_3.2.1_FD_071C567AAD1FE553-0:0-part1"},
 	}
 }
 

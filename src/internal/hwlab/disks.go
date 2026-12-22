@@ -58,6 +58,7 @@ type Disk struct {
 	ByID       []string // /dev/disk/by-id/... links that point at this disk
 	Mounts     []string // mount points anywhere in the disk's tree
 	ChildTypes []string // type of every child (part, crypt, lvm, ...)
+	ChildPaths []string // stable by-id paths of every child device
 	Role       Role
 }
 
@@ -107,6 +108,7 @@ func Inventory(disks []lsblk.Disk, installerName string, byID map[string][]strin
 		}
 		for _, c := range d.Children {
 			hd.ChildTypes = append(hd.ChildTypes, childTypes(c)...)
+			hd.ChildPaths = append(hd.ChildPaths, childPaths(c, d.Serial, byID)...)
 		}
 		switch {
 		case d.Name != "" && d.Name == installerName:
@@ -133,6 +135,29 @@ func childTypes(c lsblk.Child) []string {
 		types = append(types, childTypes(ch)...)
 	}
 	return types
+}
+
+// childPaths returns stable BOOT-ish paths for a child and its descendants:
+// the parent's serial-bearing by-id link when udev made one, else the kernel
+// name as a last resort.
+func childPaths(c lsblk.Child, parentSerial string, byID map[string][]string) []string {
+	out := []string{childPath(c, parentSerial, byID)}
+	for _, ch := range c.Children {
+		out = append(out, childPaths(ch, parentSerial, byID)...)
+	}
+	return out
+}
+
+func childPath(c lsblk.Child, parentSerial string, byID map[string][]string) string {
+	for _, link := range byID[c.Name] {
+		if strings.Contains(link, parentSerial) {
+			return link
+		}
+	}
+	if links := byID[c.Name]; len(links) > 0 {
+		return links[0]
+	}
+	return "/dev/" + c.Name
 }
 
 // Resolve finds the one disk with role. It refuses when there is none, or
