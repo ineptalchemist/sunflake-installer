@@ -112,6 +112,14 @@ let
   # whereas `q35` attaches `-cdrom` to AHCI SATA and keeps `DISK` as `/dev/vda`.
   qemu = "${pkgs.qemu_test}/bin/qemu-system-x86_64 -machine q35,accel=kvm:tcg -cpu max";
 
+  # QEMU's serial stdio is line-buffered by the test driver. This relay keeps
+  # that stream intact and mirrors every byte to a raw file, so the test can
+  # wait for prompts that do not end with a newline before typing secrets.
+  serialRelay = pkgs.writeScript "qemu-serial-relay" ''
+    #!${pkgs.python3}/bin/python3
+    ${builtins.readFile ./qemu-serial-relay.py}
+  '';
+
   # The blank target disk, as a sparse qcow2 in the store. The test copies it
   # into its build directory before QEMU writes to it. 256 GiB: the pre-flight
   # needs at least 150 GiB and disko's layout reserves 128 GiB for the vault.
@@ -209,8 +217,13 @@ let
             return False
 
 
-    def start_command(memory: int, cdrom: bool, iso: str = "${isoPath}") -> str:
+    def start_command(
+        memory: int, cdrom: bool, name: str, iso: str = "${isoPath}"
+    ) -> str:
+        raw = os.path.join(WORK, f"serial-{name}.raw")
         args = [
+            "${serialRelay}",
+            raw,
             "${qemu}",
             "-m", str(memory),
             "-smp", "4",
@@ -224,12 +237,14 @@ let
         ]
         if cdrom:
             args += ["-cdrom", iso]
-        return " ".join(args)
+        # exec so the driver's pid is the relay itself, not its shell;
+        # machine.release() then sends SIGTERM straight to the relay.
+        return "exec " + " ".join(args)
 
 
     def start_serial_command(memory: int) -> str:
         """start_command, with the LUKS lane's serial-first installer ISO."""
-        return start_command(memory, cdrom=True, iso="${serialIsoPath}")
+        return start_command(memory, cdrom=True, name="installer", iso="${serialIsoPath}")
 
 
     # systemd colours words inside its console lines ("Starting <green>…"),
@@ -263,6 +278,49 @@ let
     def console_text(m: QemuMachine) -> str:
         """The serial transcript with terminal escapes removed."""
         return strip_ansi_with_map(m.get_console_log())[0]
+
+
+    def raw_path(m: QemuMachine) -> str:
+        return os.path.join(WORK, f"serial-{m.name}.raw")
+
+
+    def raw_text(m: QemuMachine) -> str:
+        """Everything the VM wrote to its serial port, escapes included.
+
+        The driver's own console log is line-buffered; this raw capture from
+        the relay also contains prompts that have no trailing newline.
+        """
+        try:
+            with open(raw_path(m), "rb") as f:
+                return f.read().decode("utf-8", "replace")
+        except FileNotFoundError:
+            return ""
+
+
+    def raw_clean(m: QemuMachine) -> str:
+        return ANSI_RE.sub("", raw_text(m))
+
+
+    def raw_pos(m: QemuMachine) -> int:
+        return len(raw_clean(m))
+
+
+    def wait_raw(
+        m: QemuMachine, pattern: str, start: int = 0, timeout: int = 300
+    ) -> int:
+        """Wait until `pattern` appears in the decoded raw serial stream after
+        clean offset `start`. Returns the clean offset just past the match."""
+        deadline = time.monotonic() + timeout
+        while True:
+            text = raw_clean(m)[start:]
+            hit = re.search(pattern, text)
+            if hit is not None:
+                return start + hit.end()
+            if time.monotonic() > deadline:
+                raise AssertionError(
+                    f"nothing in the raw serial output matched {pattern!r} within {timeout}s. Last output:\n{text[-3000:]}"
+                )
+            time.sleep(0.2)
 
 
     def search_log(
@@ -344,52 +402,34 @@ let
         return hit.group(2)[:-1], int(hit.group(1))
 
 
-    def login(m: QemuMachine, user: str, password: str, tries: int = 12) -> None:
-        """Log in on the serial console and wait for a shell.
-
-        The login and password prompts end without a newline, so the driver
-        never sees them; an echoed marker is the proof of a shell. A failed
-        attempt just comes back to the login prompt, so this retries: on the
-        installed system the account gets its password from a first-boot
-        service, which may still be running, and the display manager on tty1
-        competes for the console's keyboard for a while.
-
-        An empty password (the ISO's root) is just Enter at the password
-        prompt."""
-        for attempt in range(tries):
-            start = len(m.get_console_log())
-            m.send_console("\n")
-            time.sleep(1)
-            m.send_console(user + "\n")
-            time.sleep(2)
-            m.send_console(password + "\n")
-            time.sleep(2)
-            m.send_console('echo __LO""GIN__$(id -un)\n')
-            try:
-                wait_log(m, r"(?m)^" + ANSI_LEAD + r"__LOGIN__" + re.escape(user) + ANSI_TRAIL + r"$", start, 30)
-                return
-            except AssertionError:
-                time.sleep(10)
-        raise AssertionError(f"could not log in as {user} on the serial console")
+    def login(m: QemuMachine, user: str) -> None:
+        """Wait for the installer ISO's serial autologin root shell."""
+        wait_raw(m, r"login: root \(automatic login\)", 0, 120)
+        wait_raw(m, r"root@nixos", 0, 120)
+        start = len(m.get_console_log())
+        m.send_console('echo __LO""GIN__$(id -un)\n')
+        wait_log(
+            m,
+            r"(?m)^" + ANSI_LEAD + r"__LOGIN__" + re.escape(user) + ANSI_TRAIL + r"$",
+            start,
+            60,
+        )
 
 
     def login_prompt(m: QemuMachine, user: str, password: str) -> None:
         """Log in at the installed system's serial login prompt.
 
-        Wait for the getty's full banner first, then for the PAM/login startup
-        to settle after the username. The password prompt is printed without a
-        newline and echo is only turned off when login reaches it, so typing a
-        password too early would echo the secret into the serial log (or feed
-        it as the next username). The generous fixed pauses avoid that race;
-        a failure here is raised rather than retrying with the secret.
+        Wait for the raw `login: ` prompt before the username and for the raw
+        `Password: ` prompt (which login prints after disabling echo) before
+        the password. The raw stream is not line-buffered, so neither step
+        depends on a fixed pause.
         """
-        wait_log(m, r"Run 'nixos-help' for the NixOS manual\.", 0, 300)
-        time.sleep(2)
-        start = len(m.get_console_log())
+        pos = wait_raw(m, r"login: ", 0, 300)
         m.send_console(user + "\n")
-        time.sleep(5)
+        pos = wait_raw(m, r"Password: ", pos, 120)
+        start = len(m.get_console_log())
         m.send_console(password + "\n")
-        time.sleep(3)
+        wait_raw(m, r"user@tower-amd(?:-plain)? ~", pos, 120)
         m.send_console('echo __LO""GIN__$(id -un)\n')
         wait_log(
             m,
@@ -402,23 +442,19 @@ let
     def unlock(m: QemuMachine, passphrases: list[tuple[str, str]]) -> int:
         """Answer the LUKS prompts of the installed system; returns the log offset.
 
-        The passphrase prompt ends without a newline, and the driver's console
-        log is line-buffered, so the prompt itself may not appear there yet:
-        there is nothing to wait for by name. Instead this waits for each
-        device's "Starting Cryptography Setup" line, sends that device's
-        passphrase in the order the initrd asks for them (the order given),
-        and finally waits for the login banner. A passphrase sent before its
-        prompt is pending is not lost: it stays in the tty's input buffer."""
+        Each prompt is awaited in the raw serial stream before its passphrase
+        is typed, so no fixed pause is involved. The prompt may be split by
+        terminal colour codes around other text; the passphrase phrase itself
+        is plain."""
         greeting = r"Welcome to NixOS.*ttyS0"
         pos = 0
         for name, secret in passphrases:
-            # No anchor and no trailing "...": the console interleaves ANSI
-            # codes ("Starting \e[0;1;39mCryptography Setup for vault\e[0m...").
-            pos = wait_log(m, rf"Cryptography Setup for {re.escape(name)}", pos, 900)
-            time.sleep(3)
+            pos = wait_raw(m, rf"Cryptography Setup for {re.escape(name)}", pos, 900)
+            pos = wait_raw(
+                m, rf"Please enter passphrase for disk .*\({re.escape(name)}\)", pos, 300
+            )
             m.send_console(secret + "\n")
-            time.sleep(3)
-        return wait_log(m, greeting, pos, 900)
+        return wait_log(m, greeting, 0, 900)
 
 
     def unlock_cryptroot(
@@ -426,35 +462,29 @@ let
     ) -> None:
         """Boot the installed disk through cryptroot, wrong passphrase first.
 
-        The password prompt has no trailing newline, so it only enters the
-        line-buffered serial log once the answer's masked input line ends.
-        The wrong passphrase is therefore typed a few seconds after the
-        service starts; its echo flushes the first prompt. A wrong passphrase
-        costs one KDF pass, so wait for the retry prompt to be ready, confirm
-        the unlock has not finished, then send the right passphrase. Its echo
-        flushes the second prompt, and the boot must then finish the unlock
-        and reach the login banner. The whole log must hold the prompt exactly
-        twice and the unlock-finished line exactly once.
+        The raw serial stream exposes the prompt text (the driver's console
+        log is line-buffered). Wait for the first prompt, type the wrong
+        passphrase, then wait for the retry prompt and confirm the unlock did
+        not finish; type the right passphrase and wait for the unlock and the
+        login banner. The log must hold the prompt exactly twice and the
+        unlock-finished line exactly once.
 
         `vault` must never be asked for; the caller asserts that over the
         whole log."""
         prompt = r"Please enter passphrase for disk disk-main-cryptroot"
         finished = r"Finished Cryptography Setup for cryptroot"
-        pos = wait_log(m, r"Starting Cryptography Setup for cryptroot", 0, timeout)
-        time.sleep(3)
+        pos = wait_raw(m, r"Cryptography Setup for cryptroot", 0, timeout)
+        pos = wait_raw(m, prompt, pos, 120)
         m.send_console(wrong + "\n")
-        # The prompt is up and the wrong passphrase was entered: its masked
-        # echo ends a line, flushing the prompt into the log.
-        pos = wait_log(m, prompt, pos, 120)
-        # Let KDF run and the retry prompt come up. The second prompt stays in
-        # the unterminated log line until the right passphrase's echo ends it.
-        time.sleep(12)
-        assert console_text(m).count(finished) == 0, (
+        # The retry prompt appears only after the wrong passphrase was read
+        # and rejected (its KDF pass included).
+        pos = wait_raw(m, prompt, pos, 120)
+        assert raw_clean(m).count(finished) == 0, (
             "the wrong cryptroot passphrase unlocked the disk"
         )
         m.send_console(right + "\n")
-        pos = wait_log(m, finished, pos, timeout)
-        wait_log(m, r"Welcome to NixOS.*ttyS0", pos, timeout)
+        wait_log(m, finished, 0, timeout)
+        wait_log(m, r"Welcome to NixOS.*ttyS0", 0, timeout)
         transcript = console_text(m)
         prompts = len(re.findall(prompt, transcript))
         assert prompts == 2, (
@@ -498,7 +528,7 @@ let
 
     def boot_iso() -> QemuMachine:
         """Boot the installer ISO, leave the TUI, and open a root shell on ttyS0."""
-        machine = create_machine(start_command(memory=MEMORY, cdrom=True), name="installer")
+        machine = create_machine(start_command(memory=MEMORY, cdrom=True, name="installer"), name="installer")
         machine.start()
 
         with subtest("the installer starts by itself on tty1"):
@@ -528,7 +558,7 @@ let
                 raise AssertionError(
                     "the serial getty did not start; see installer-tty1.png and installer-tty2.png"
                 ) from failure
-            login(machine, "root", "")
+            login(machine, "root")
             out, rc = sh(machine, "id -un")
             assert rc == 0 and out.strip() == "root", f"not a root shell on ttyS0: {out!r}"
 
@@ -566,7 +596,7 @@ let
             wait_log(machine, r"Linux version \d", timeout=900)
         with subtest("a root shell on the serial console"):
             wait_log(machine, r"Welcome to NixOS", timeout=900)
-            login(machine, "root", "")
+            login(machine, "root")
             out, rc = sh(machine, "id -un")
             assert rc == 0 and out.strip() == "root", f"not a root shell on ttyS0: {out!r}"
         with subtest("the TUI did not start by itself"):
@@ -622,7 +652,7 @@ let
     machine.send_console("poweroff\n")
     machine.wait_for_shutdown()
 
-    target = create_machine(start_command(memory=MEMORY, cdrom=False), name="target")
+    target = create_machine(start_command(memory=MEMORY, cdrom=False, name="target"), name="target")
     target.start()
 
     with subtest("first boot: a wrong cryptroot passphrase is refused, then the right one boots"):
@@ -670,23 +700,20 @@ let
                 # sudo (mount) reuses that fresh timestamp, so the prompts
                 # cannot get out of step with a sh() helper's piped input.
                 start = len(target.get_console_log())
+                raw_start = raw_pos(target)
                 target.send_console(
                     'sudo -k; sudo systemctl start systemd-cryptsetup@vault.service && sudo mount /data; echo __VAULT""_OPEN_DONE__\n'
                 )
-                time.sleep(10)
+                pos = wait_raw(target, r"\[sudo\] password for user: ", raw_start, 120)
                 target.send_console(USER_PASS + "\n")
-                # Wait for systemd's wall notice announcing the vault prompt
-                # before typing the vault passphrase. The prompt itself has no
-                # newline; the wall notice proves the ask-password console
-                # agent is up and has taken the terminal (echo masked), so a
-                # slow service start cannot echo the passphrase.
-                wait_log(
+                # The lock emoji is part of the console prompt only; the wall
+                # notice also quotes the prompt text without it.
+                pos = wait_raw(
                     target,
-                    r"Password entry required for 'Please enter passphrase for disk disk-main-vault",
-                    start,
+                    r"🔐 Please enter passphrase for disk disk-main-vault \(vault\) on /data:",
+                    pos,
                     300,
                 )
-                time.sleep(2)
                 target.send_console(VAULT + "\n")
                 wait_log(
                     target,
@@ -707,10 +734,11 @@ let
 
                 # The documented close line, again as one interactive command.
                 start = len(target.get_console_log())
+                raw_start = raw_pos(target)
                 target.send_console(
                     'sudo -k; sudo umount /data && sudo systemctl stop systemd-cryptsetup@vault.service; echo __VAULT""_CLOSE_DONE__\n'
                 )
-                time.sleep(10)
+                wait_raw(target, r"\[sudo\] password for user: ", raw_start, 120)
                 target.send_console(USER_PASS + "\n")
                 wait_log(
                     target,
@@ -729,7 +757,7 @@ let
     with subtest("second boot: the same single prompt and the same vault behavior"):
         target.send_monitor_command("system_powerdown")
         target.wait_for_shutdown()
-        second = create_machine(start_command(memory=MEMORY, cdrom=False), name="target2")
+        second = create_machine(start_command(memory=MEMORY, cdrom=False, name="target2"), name="target2")
         second.start()
         unlock_cryptroot(second, WRONG_CRYPTROOT, CRYPTROOT)
         transcript = console_text(second)
@@ -744,6 +772,7 @@ let
         # The whole serial transcript of every boot in this run, the install
         # log included (it is on the serial console too).
         logs = "".join(m.get_console_log() for m in (machine, target, second))
+        logs += "".join(raw_text(m) for m in (machine, target, second))
         leaked = [s for s in SECRETS if s in logs]
         assert leaked == [], f"a secret appeared in the serial log: {leaked}"
 
@@ -915,7 +944,7 @@ in
         machine.send_console("poweroff\n")
         machine.wait_for_shutdown()
 
-        target = create_machine(start_command(memory=MEMORY, cdrom=False), name="target")
+        target = create_machine(start_command(memory=MEMORY, cdrom=False, name="target"), name="target")
         target.start()
 
         with subtest("the installed disk boots without a LUKS prompt"):
@@ -935,15 +964,14 @@ in
             target.send_key("ctrl-alt-f2")
             out, rc = sh(target, "( for i in $(seq 1 60); do pgrep -f 'agetty.*tty2' >/dev/null && exit 0; sleep 1; done; exit 1 )")
             assert rc == 0, "no getty appeared on tty2"
-            time.sleep(3)
-            for attempt in range(3):
-                target.send_chars("user\n", delay=0.05)
-                time.sleep(3)
-                target.send_chars("user-login-d4\n", delay=0.05)
-                time.sleep(5)
-                out, rc = sh(target, "loginctl list-sessions --no-legend | grep -q 'user.*tty2'")
-                if rc == 0:
-                    break
+            wait_screen(target, r"(?i)login:", timeout=120)
+            target.send_chars("user\n", delay=0.05)
+            wait_screen(target, r"(?i)password:", timeout=60)
+            target.send_chars("user-login-d4\n", delay=0.05)
+            out, rc = sh(
+                target,
+                "( for i in $(seq 1 60); do loginctl list-sessions --no-legend | grep -q 'user.*tty2' && exit 0; sleep 1; done; exit 1 )",
+            )
             assert rc == 0, f"user has no session on tty2:\n{out}"
 
         target.send_monitor_command("system_powerdown")

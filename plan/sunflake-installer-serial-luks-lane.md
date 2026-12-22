@@ -59,6 +59,19 @@ One test, `installerTests.luks`, in this order:
 8. **No secrets in the log.** Every throwaway passphrase and password is
    absent from the serial log.
 
+## Talking to prompts
+
+The test driver reads QEMU's serial stdout line by line, so a prompt without
+a trailing newline (`login: `, `Password: `, sudo's prompt, the cryptroot and
+vault passphrase prompts) is invisible until something ends its line. The
+lane wraps QEMU in `nix/tests/qemu-serial-relay.py`, which forwards the
+serial stream unchanged and mirrors the raw bytes to
+`$NIX_BUILD_TOP/serial-<machine>.raw`. Tests wait for the exact prompt in that
+raw stream before typing the throwaway secret — including waiting for the
+retry prompt after the wrong cryptroot passphrase — so no step depends on a
+fixed pause being long enough. `sh()` still paces its typed lines slightly
+and waits for an output marker.
+
 ## The two shapes of the test
 
 `installerTests.luks` installs the real `tower-amd` closure
