@@ -24,7 +24,7 @@ func testTable() *hosts.Table {
 			HardwareConfig:         "modules/hosts/tower/_hardware-configuration.nix",
 			GenerateHardwareConfig: true,
 			LuksDevices:            []string{"cryptroot", "vault"},
-			MountPoints:            []string{"/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/srv", "/mnt/data"},
+			MountPoints:            []string{"/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/agents", "/mnt/data"},
 			Passwords:              "firstboot",
 		}},
 	}
@@ -495,14 +495,14 @@ func TestRunInstallsWithTheRunbooksCommands(t *testing.T) {
 		"disko --dry-run --mode destroy,format,mount --yes-wipe-all-disks " + p.DiskNix,
 		"disko --mode destroy,format,mount --yes-wipe-all-disks " + p.DiskNix,
 		"mountpoint -q /mnt", "mountpoint -q /mnt/boot", "mountpoint -q /mnt/nix",
-		"mountpoint -q /mnt/home", "mountpoint -q /mnt/srv", "mountpoint -q /mnt/data",
-		"chmod 0755 /mnt", "chmod 0755 /mnt/boot", "chmod 0755 /mnt/nix", "chmod 0755 /mnt/home", "chmod 0755 /mnt/srv", "chmod 0755 /mnt/data",
+		"mountpoint -q /mnt/home", "mountpoint -q /mnt/agents", "mountpoint -q /mnt/data",
+		"chmod 0755 /mnt", "chmod 0755 /mnt/boot", "chmod 0755 /mnt/nix", "chmod 0755 /mnt/home", "chmod 0755 /mnt/agents", "chmod 0755 /mnt/data",
 		"nixos-install --root " + p.Target + " --flake " + p.FlakeDir + "#tower --no-write-lock-file --no-channel-copy --no-root-passwd" +
 			" --override-input buddybox path:" + p.IsoRepos + "/buddybox --override-input ricebuddy path:" + p.IsoRepos + "/ricebuddy",
 		"disko --mode mount " + p.DiskNix,
 		"mountpoint -q /mnt", "mountpoint -q /mnt/boot", "mountpoint -q /mnt/nix",
-		"mountpoint -q /mnt/home", "mountpoint -q /mnt/srv", "mountpoint -q /mnt/data",
-		"chmod 0755 /mnt", "chmod 0755 /mnt/boot", "chmod 0755 /mnt/nix", "chmod 0755 /mnt/home", "chmod 0755 /mnt/srv", "chmod 0755 /mnt/data",
+		"mountpoint -q /mnt/home", "mountpoint -q /mnt/agents", "mountpoint -q /mnt/data",
+		"chmod 0755 /mnt", "chmod 0755 /mnt/boot", "chmod 0755 /mnt/nix", "chmod 0755 /mnt/home", "chmod 0755 /mnt/agents", "chmod 0755 /mnt/data",
 		"openssl passwd -6 -stdin", "openssl passwd -6 -stdin",
 		"chown -R 1001:100 " + p.RepoTarget,
 	}
@@ -652,7 +652,7 @@ func TestRunWithAnUnencryptedHostMountsOnlyItsOwnPoints(t *testing.T) {
 	table := testTable()
 	host := *table.Hosts["tower"]
 	host.LuksDevices = nil
-	host.MountPoints = []string{"/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/srv"}
+	host.MountPoints = []string{"/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/agents"}
 	table.Hosts = map[string]*hosts.Host{"tower": &host}
 
 	opts := runOptions(t, p, r, false)
@@ -675,8 +675,8 @@ func TestRunWithAnUnencryptedHostMountsOnlyItsOwnPoints(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"mountpoint -q /mnt", "mountpoint -q /mnt/boot", "mountpoint -q /mnt/nix", "mountpoint -q /mnt/home", "mountpoint -q /mnt/srv",
-		"chmod 0755 /mnt", "chmod 0755 /mnt/boot", "chmod 0755 /mnt/nix", "chmod 0755 /mnt/home", "chmod 0755 /mnt/srv",
+		"mountpoint -q /mnt", "mountpoint -q /mnt/boot", "mountpoint -q /mnt/nix", "mountpoint -q /mnt/home", "mountpoint -q /mnt/agents",
+		"chmod 0755 /mnt", "chmod 0755 /mnt/boot", "chmod 0755 /mnt/nix", "chmod 0755 /mnt/home", "chmod 0755 /mnt/agents",
 	} {
 		if !strings.Contains(strings.Join(r.argvs(), "\n"), want) {
 			t.Errorf("commands are missing %q", want)

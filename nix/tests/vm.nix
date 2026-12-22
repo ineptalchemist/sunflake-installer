@@ -447,7 +447,7 @@ in
           sh(machine, PLAIN_ANSWERS)
           out, rc = sh(machine, "sunflake-install run --answers /tmp/answers-plain.json --dry-run")
           assert rc == 0, f"plain --dry-run exited {rc}:\n{out}"
-          assert "mountpoint -q /mnt/srv" in out, f"the plain plan is missing /mnt/srv:\n{out}"
+          assert "mountpoint -q /mnt/agents" in out, f"the plain plan is missing /mnt/agents:\n{out}"
           for bad in ("cryptroot", "vault", "/mnt/data", "/run/sunflake/luks-"):
               assert bad not in out, f"the plain plan mentions {bad!r}:\n{out}"
 
