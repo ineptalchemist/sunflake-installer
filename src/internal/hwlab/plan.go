@@ -216,9 +216,10 @@ func (p *RunPlan) stepsDisk(op OpKind) {
 	switch op {
 	case OpProvision:
 		p.Writes = true
+		// mkfs.vfat writes the label in the same command; there is no
+		// separate label step for the executor to run.
 		p.Steps = append(p.Steps,
-			PlannedStep{Kind: "provision-results", Detail: fmt.Sprintf("make a small vfat results filesystem on %s (%s)", dev, d.ID()), Allowed: len(p.Refusals) == 0},
-			PlannedStep{Kind: "label", Detail: "label it sunflake-hwlab-results", Allowed: len(p.Refusals) == 0},
+			PlannedStep{Kind: "provision-results", Detail: fmt.Sprintf("make a small vfat filesystem labelled %s on %s (%s)", ResultsLabel, dev, d.ID()), Allowed: len(p.Refusals) == 0},
 		)
 	case OpWipe:
 		p.Writes = true

@@ -3,6 +3,7 @@ package hwlab
 import (
 	"bytes"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -102,6 +103,44 @@ func TestExecutorRefusesAnUnapprovedPlan(t *testing.T) {
 	}
 	if len(ex.cmds) != 0 {
 		t.Errorf("the executor ran commands for a refused plan: %v", ex.cmds)
+	}
+}
+
+func TestExecutorProvisionResultsFormatsOnlyScratch(t *testing.T) {
+	dir := t.TempDir()
+	writeApproval(t, dir, "approve "+string(OpProvision)+" serial="+ScratchSerial+" commit="+testCommit+" iso="+testISO+"\n")
+	m := machine()
+	m.StateDir = dir
+	ex := &fakeExec{}
+	var out bytes.Buffer
+	p := Plan(m, Request{Op: string(OpProvision), Commit: testCommit, ISO: testISO})
+	if !p.Allowed {
+		t.Fatalf("refused: %v", p.Refusals)
+	}
+	if code := executeWith(&out, &out, dir, p, ex); code != 0 {
+		t.Fatalf("exit %d: %s", code, out.String())
+	}
+	if len(ex.verified) == 0 || !strings.Contains(ex.verified[0], ScratchSerial) {
+		t.Errorf("verified = %v, want the scratch serial", ex.verified)
+	}
+	if len(ex.cmds) == 0 {
+		t.Fatal("the executor ran nothing")
+	}
+	for _, argv := range ex.cmds {
+		joined := strings.Join(argv, " ")
+		if !strings.Contains(joined, ScratchSerial) {
+			t.Errorf("a provision command does not name the scratch disk by serial: %q", joined)
+		}
+		if strings.Contains(joined, TargetSerial) || strings.Contains(joined, SystemSerial) {
+			t.Errorf("a provision command touched another lab disk: %q", joined)
+		}
+	}
+	if _, err := os.Stat(ApprovalPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("the approval was not consumed: %v", err)
+	}
+	runs, err := listRuns(dir)
+	if err != nil || len(runs) != 1 || runs[0].Status != RunDone {
+		t.Fatalf("runs = %v, %v", runs, err)
 	}
 }
 
