@@ -1,28 +1,34 @@
-# VM tests for the installer ISO: `nix build .#installerTests.smoke` and
-# `nix build .#installerTests.e2e`.
+# VM tests for the installer ISO: `nix build .#installerTests.smoke`,
+# `.#installerTests.luks` and `.#installerTests.e2ePlain`.
 #
-# They are a top-level output, not `checks`: both need KVM, and `nix flake
-# check` runs in the sandboxed agent without it. The ISO itself is what boots
-# here (`self.installerIso`, through OVMF, from the cdrom), so this is the
-# check to run before writing a USB stick. The design is
-# plan/sunflake-installer-v3-plan.md ("Tests").
+# They are a top-level output, not `checks`: all of them need KVM, and `nix
+# flake check` runs in the sandboxed agent without it. The ISO itself is what
+# boots here (`self.installerIso`, through OVMF, from the cdrom), so this is
+# the check to run before writing a USB stick. The design is
+# plan/sunflake-installer-v3-plan.md ("Tests"); the LUKS lane is
+# plan/sunflake-installer-serial-luks-lane.md.
 #
 #   smoke  boots the ISO, sees the TUI start on tty1, leaves it with Ctrl-C and
 #          runs the engine's read-only paths (`hosts`, `run --dry-run`, and a
 #          refused pre-flight). Minutes with KVM.
-#   e2e    the dress rehearsal: installs `tower-amd` onto a blank disk, reboots
-#          from the disk, answers the two LUKS prompts and logs in. It
-#          downloads the whole `tower-amd` closure inside the VM.
-#   e2ePlain  the same for `tower-amd-plain`: installs and reboots with no LUKS
-#          prompt, then logs in as the user the first-boot service created.
+#   luks   the LUKS acceptance lane, serial-first: the same installer build
+#          with `console=ttyS0` and no TUI autostart boots straight to a serial
+#          shell, the engine installs encrypted `tower-amd` from an answers
+#          file, then the installed disk is booted with a wrong cryptroot
+#          passphrase and then the right one, checking that the vault never
+#          prompts, that /data is absent, that the vault unlocks on demand and
+#          closes again, that `user` can log in, and that a second boot behaves
+#          the same. Downloads the whole `tower-amd` closure inside the VM.
+#   e2ePlain  installs `tower-amd-plain` and reboots with no LUKS prompt, then
+#          logs in as the user the first-boot service created.
 #
 # How the driver talks to the guest. Neither the ISO nor the installed system
 # carries the test instrumentation, so there is no `machine.succeed`: the
 # driver has the keyboard, the screen (OCR) and the serial port, nothing else.
 # The ISO's boot entry puts the kernel console on tty0 only, so:
 #
-#   - The one thing that needs the screen — the installer starting by itself
-#     on tty1 — is read with OCR. Not for the word "sunflake": the CD label
+#   - The one thing that needs the screen -- the installer starting by itself
+#     on tty1 -- is read with OCR. Not for the word "sunflake": the CD label
 #     sunflake-installer is printed in the boot log, and OCR finds it there
 #     before the installer exists. The wait is for the network screen's action
 #     list, which only the TUI draws.
@@ -35,17 +41,23 @@
 #     installed system; without it the LUKS prompts and the login would only be
 #     on tty0 and the second half would be OCR-bound.
 #
+# `luks` does none of that: its image (serialInstaller below) has the kernel
+# console on ttyS0 from the first line and no TUI autostart, it never reads
+# the screen, and it runs the engine from an answers file rather than through
+# the TUI. What it proves is LUKS behavior, not the TUI's.
+#
 # Two things `nix build` does by default that matter here:
 #
 #   - The build sandbox has no network. QEMU's user networking still gives the
 #     guest an address, but nothing answers. `smoke` does not care (`--dry-run`
-#     is read-only and makes no request). `e2e` cannot work that way: run it
-#     with the sandbox off, `nix build .#installerTests.e2e --option sandbox
-#     false`. It checks the network before booting anything and fails at once
-#     with a reason, rather than an hour later.
-#   - It needs 8 GiB of free RAM for `e2e`, and room for the installed system
-#     in the temporary directory: the `tower-amd` closure lands on the blank disk
-#     for real.
+#     is read-only and makes no request). `luks` and `e2ePlain` cannot work
+#     that way: run them with the sandbox off, `nix build
+#     .#installerTests.luks --option sandbox false`. They check the network
+#     before booting anything and fail at once with a reason, rather than an
+#     hour later.
+#   - It needs 8 GiB of free RAM for the installing tests, and room for the
+#     installed system in the temporary directory: the `tower-amd` closure
+#     lands on the blank disk for real.
 {
   self,
   inputs,
@@ -56,7 +68,7 @@ let
   pkgs = inputs.nixpkgs.legacyPackages.${system};
   inherit (pkgs) lib;
 
-  # The test's answers install `tower-amd` and `tower-amd-plain`; refuse to
+  # The tests' answers install `tower-amd` and `tower-amd-plain`; refuse to
   # evaluate at all if the locked sunflake no longer offers those hosts.
   iso =
     assert lib.assertMsg
@@ -68,6 +80,31 @@ let
     self.installerIso;
   isoPath = "${iso}/iso/${iso.isoName}";
 
+  # The serial-first installer image of the LUKS lane: the same installer
+  # build (same engine, same payload, same host table), with the kernel
+  # console on the serial port from the first line and the full log level,
+  # and without the TUI autostart on tty1 -- the lane runs the engine itself,
+  # from an answers file, so nothing has to be read off a screen. A test
+  # image, not a product.
+  #
+  # tty0 is not dropped: /dev/console is the last console=, so the ISO's own
+  # getty and emergency shell stay on the virtual console, and the serial
+  # console is an additional one that systemd's ask-password agent also
+  # serves.
+  serialInstaller = self.nixosConfigurations.installer.extendModules {
+    modules = [
+      ({ lib, ... }: {
+        boot.kernelParams = lib.mkAfter [
+          "console=ttyS0,115200n8"
+          "loglevel=7"
+        ];
+        system.activationScripts.sunflakeInstaller = lib.mkForce "";
+      })
+    ];
+  };
+  serialIso = serialInstaller.config.system.build.isoImage;
+  serialIsoPath = "${serialIso}/iso/${serialIso.isoName}";
+
   # Same flags as the test framework's own launcher for x86_64 (nixos/lib/
   # qemu-common.nix): KVM when there is one, TCG otherwise — except `q35`
   # instead of the default `pc` machine: under OVMF+KVM, GRUB's EFI kernel
@@ -76,7 +113,8 @@ let
   qemu = "${pkgs.qemu_test}/bin/qemu-system-x86_64 -machine q35,accel=kvm:tcg -cpu max";
 
   # The blank target disk, as a sparse qcow2 in the store. The test copies it
-  # into its build directory before QEMU writes to it.
+  # into its build directory before QEMU writes to it. 256 GiB: the pre-flight
+  # needs at least 150 GiB and disko's layout reserves 128 GiB for the vault.
   diskMiB = 256 * 1024;
   blankDisk =
     pkgs.runCommand "sunflake-installer-test-target.qcow2" { nativeBuildInputs = [ pkgs.qemu ]; }
@@ -115,15 +153,22 @@ let
   '';
   # Deliberately unlike anything the log prints: the dry-run check scans the
   # plan for these strings, and a value like "root-pass" would match the
-  # legitimate `nixos-install --no-root-passwd` flag.
+  # legitimate `nixos-install --no-root-passwd` flag. The two LUKS passphrases
+  # are the ones the answers above format the headers with; the wrong one is
+  # what the LUKS lane types first.
+  cryptrootPass = "cryptroot-unlock-a1";
+  vaultPass = "vault-unlock-b2";
+  userPass = "user-login-d4";
+  wrongCryptrootPass = "cryptroot-wrong-zz9";
   secrets = [
-    "cryptroot-unlock-a1"
-    "vault-unlock-b2"
+    cryptrootPass
+    vaultPass
     "root-login-c3"
-    "user-login-d4"
+    userPass
+    wrongCryptrootPass
   ];
 
-  # Shared by both test scripts: the VMs, and the helpers that read and write
+  # Shared by the test scripts: the VMs, and the helpers that read and write
   # the serial console. Markers are split in the typed text (`__B""EGIN__`) so
   # the terminal's echo of a command can never be mistaken for its output.
   prelude = ''
@@ -160,7 +205,7 @@ let
             return False
 
 
-    def start_command(memory: int, cdrom: bool) -> str:
+    def start_command(memory: int, cdrom: bool, iso: str = "${isoPath}") -> str:
         args = [
             "${qemu}",
             "-m", str(memory),
@@ -174,21 +219,63 @@ let
             "-drive", "file=" + DISK + ",if=virtio,format=qcow2,cache=writeback,werror=report",
         ]
         if cdrom:
-            args += ["-cdrom", "${isoPath}"]
+            args += ["-cdrom", iso]
         return " ".join(args)
+
+
+    def start_serial_command(memory: int) -> str:
+        """start_command, with the LUKS lane's serial-first installer ISO."""
+        return start_command(memory, cdrom=True, iso="${serialIsoPath}")
+
+
+    # systemd colours words inside its console lines ("Starting <green>…"),
+    # so a literal pattern cannot be matched against the raw serial log.
+    ANSI_RE = re.compile(
+        r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
+    )
+
+
+    def strip_ansi_with_map(text: str) -> tuple[str, list[int]]:
+        """Remove terminal escapes, keeping a clean-index -> raw-index map.
+
+        The offset returned by `wait_log` must still index the raw
+        `get_console_log()` string used by `sh` and the transcript slices, so
+        matching happens on the clean text and the result is mapped back."""
+        clean = []
+        raw_at = []
+        pos = 0
+        for esc in ANSI_RE.finditer(text):
+            for i in range(pos, esc.start()):
+                clean.append(text[i])
+                raw_at.append(i)
+            pos = esc.end()
+        for i in range(pos, len(text)):
+            clean.append(text[i])
+            raw_at.append(i)
+        raw_at.append(len(text))
+        return "".join(clean), raw_at
+
+
+    def console_text(m: QemuMachine) -> str:
+        """The serial transcript with terminal escapes removed."""
+        return strip_ansi_with_map(m.get_console_log())[0]
 
 
     def search_log(
         m: QemuMachine, pattern: str, start: int = 0, timeout: int = 300
     ) -> tuple[re.Match[str], int]:
-        """Wait until `pattern` matches the serial log after offset `start`.
-        Returns the match and the offset just past it, for the next wait."""
+        """Wait until `pattern` matches the serial log after raw offset `start`.
+        Returns the clean-text match and the raw offset just past it."""
+        import bisect
+
         deadline = time.monotonic() + timeout
         while True:
-            text = m.get_console_log()[start:]
+            clean, raw_at = strip_ansi_with_map(m.get_console_log())
+            clean_start = bisect.bisect_left(raw_at, start)
+            text = clean[clean_start:]
             hit = re.search(pattern, text)
             if hit is not None:
-                return hit, start + hit.end()
+                return hit, raw_at[clean_start + hit.end()]
             if time.monotonic() > deadline:
                 raise AssertionError(
                     f"nothing on the serial console matched {pattern!r} within {timeout}s. Last output:\n{text[-3000:]}"
@@ -260,7 +347,11 @@ let
         never sees them; an echoed marker is the proof of a shell. A failed
         attempt just comes back to the login prompt, so this retries: on the
         installed system the account gets its password from a first-boot
-        service, which may still be running."""
+        service, which may still be running, and the display manager on tty1
+        competes for the console's keyboard for a while.
+
+        An empty password (the ISO's root) is just Enter at the password
+        prompt."""
         for attempt in range(tries):
             start = len(m.get_console_log())
             m.send_console("\n")
@@ -282,12 +373,12 @@ let
         """Answer the LUKS prompts of the installed system; returns the log offset.
 
         The passphrase prompt ends without a newline, and the driver's console
-        log is line-buffered, so the prompt itself never appears there: there
-        is nothing to wait for by name. Instead this waits for each device's
-        "Starting Cryptography Setup" line, sends that device's passphrase in
-        the order the initrd asks for them (the order given), and finally
-        waits for the login banner. A passphrase sent before its prompt is
-        pending is not lost: it stays in the tty's input buffer."""
+        log is line-buffered, so the prompt itself may not appear there yet:
+        there is nothing to wait for by name. Instead this waits for each
+        device's "Starting Cryptography Setup" line, sends that device's
+        passphrase in the order the initrd asks for them (the order given),
+        and finally waits for the login banner. A passphrase sent before its
+        prompt is pending is not lost: it stays in the tty's input buffer."""
         greeting = r"Welcome to NixOS.*ttyS0"
         pos = 0
         for name, secret in passphrases:
@@ -298,7 +389,50 @@ let
             m.send_console(secret + "\n")
             time.sleep(3)
         return wait_log(m, greeting, pos, 900)
-        return pos
+
+
+    def unlock_cryptroot(
+        m: QemuMachine, wrong: str, right: str, timeout: int = 900
+    ) -> None:
+        """Boot the installed disk through cryptroot, wrong passphrase first.
+
+        The password prompt has no trailing newline, so it only enters the
+        line-buffered serial log once the answer's masked input line ends.
+        The wrong passphrase is therefore typed a few seconds after the
+        service starts; its echo flushes the first prompt. A wrong passphrase
+        costs one KDF pass, so wait for the retry prompt to be ready, confirm
+        the unlock has not finished, then send the right passphrase. Its echo
+        flushes the second prompt, and the boot must then finish the unlock
+        and reach the login banner. The whole log must hold the prompt exactly
+        twice and the unlock-finished line exactly once.
+
+        `vault` must never be asked for; the caller asserts that over the
+        whole log."""
+        prompt = r"Please enter passphrase for disk disk-main-cryptroot"
+        finished = r"Finished Cryptography Setup for cryptroot"
+        pos = wait_log(m, r"Starting Cryptography Setup for cryptroot", 0, timeout)
+        time.sleep(3)
+        m.send_console(wrong + "\n")
+        # The prompt is up and the wrong passphrase was entered: its masked
+        # echo ends a line, flushing the prompt into the log.
+        pos = wait_log(m, prompt, pos, 120)
+        # Let KDF run and the retry prompt come up. The second prompt stays in
+        # the unterminated log line until the right passphrase's echo ends it.
+        time.sleep(12)
+        assert console_text(m).count(finished) == 0, (
+            "the wrong cryptroot passphrase unlocked the disk"
+        )
+        m.send_console(right + "\n")
+        pos = wait_log(m, finished, pos, timeout)
+        wait_log(m, r"Welcome to NixOS.*ttyS0", pos, timeout)
+        transcript = console_text(m)
+        prompts = len(re.findall(prompt, transcript))
+        assert prompts == 2, (
+            f"expected the cryptroot prompt twice (the wrong passphrase refused, then asked again), saw {prompts}"
+        )
+        assert len(re.findall(finished, transcript)) == 1, (
+            "the cryptroot unlock finished more than once"
+        )
 
 
     def wait_screen(m: QemuMachine, pattern: str, timeout: int = 900) -> str:
@@ -386,15 +520,182 @@ let
             wait_screen(machine, r"SHELL.root", timeout=120)
 
         return machine
+
+
+    def boot_serial_iso() -> QemuMachine:
+        """Boot the LUKS lane's serial-first installer and open a root shell on ttyS0.
+
+        No screen and no OCR: the kernel console is ttyS0 from the start, the
+        serial getty comes up with multi-user.target, and the TUI does not
+        start by itself, so the shell on the serial console is all there is.
+        """
+        machine = create_machine(start_serial_command(memory=MEMORY), name="installer")
+        machine.start()
+        with subtest("the kernel logs to the serial console from the start"):
+            # Before any userspace: the kernel's own lines on ttyS0.
+            wait_log(machine, r"Linux version \d", timeout=900)
+        with subtest("a root shell on the serial console"):
+            wait_log(machine, r"Welcome to NixOS", timeout=900)
+            login(machine, "root", "")
+            out, rc = sh(machine, "id -un")
+            assert rc == 0 and out.strip() == "root", f"not a root shell on ttyS0: {out!r}"
+        with subtest("the TUI did not start by itself"):
+            out, rc = sh(machine, "pgrep -f 'bin/sunflake-install$' || true")
+            assert out.strip() == "", f"the TUI is running on the serial-first image: {out!r}"
+        return machine
+
+
+    def append_serial_console(m: QemuMachine) -> None:
+        """Put the installed kernel's console on ttyS0, appended last.
+
+        Appended, not prepended: when several console= are given, the last
+        one is /dev/console, and systemd's passphrase prompt goes there.
+        """
+        sh(
+            m,
+            "for f in /mnt/boot/loader/entries/*.conf; do\n"
+            + "  if grep -q '^options ' \"$f\"; then sed -i 's/^options \\(.*\\)$/options \\1 console=ttyS0,115200n8/' \"$f\";\n"
+            + "  else echo 'options console=ttyS0,115200n8' >> \"$f\"; fi\ndone",
+        )
+        sh(m, "sync")
   '';
 
-  # The prelude, completed with what differs between the two tests.
+  # The LUKS lane (plan/sunflake-installer-serial-luks-lane.md): install
+  # encrypted tower-amd from the serial-first image, then boot the installed
+  # disk and check the boot prompt, the vault, the first-boot login and a
+  # second boot.
+  luksLane = ''
+    with subtest("the engine installs encrypted tower-amd onto the blank disk"):
+        sh(machine, LUKS_ANSWERS)
+        out, rc = sh(machine, "stat -c %a /tmp/answers.json")
+        assert rc == 0 and out.strip() == "600", f"the answers file is not 0600: {out!r}"
+        out, rc = sh(machine, "sunflake-install run --answers /tmp/answers.json", timeout=4 * 60 * 60)
+        print(out)
+        assert rc == 0, f"the install exited {rc}"
+        leaked = [s for s in SECRETS if s in out]
+        assert leaked == [], f"the install log printed secrets: {leaked}"
+
+    with subtest("the target has both LUKS headers and disko mounted every mount point"):
+        out, rc = sh(machine, "test -e /mnt/var/lib/sunflake/initial-passwords")
+        assert rc == 0, "the password hashes are missing from /mnt"
+        out, rc = sh(machine, "grep -c -E '^(root|user):[$]6[$]' /mnt/var/lib/sunflake/initial-passwords")
+        assert rc == 0 and out.strip() == "2", f"expected a SHA-512 hash each for root and user:\n{out}"
+        # disko mounted both LUKS devices during the install, the vault too.
+        out, rc = sh(machine, "mountpoint -q /mnt/data && echo mounted")
+        assert rc == 0 and "mounted" in out, f"/mnt/data was not mounted by disko:\n{out}"
+        out, rc = sh(machine, "cryptsetup status vault")
+        assert rc == 0 and "type:    LUKS2" in out, f"the vault is not an open LUKS2 device:\n{out}"
+        out, rc = sh(machine, "cryptsetup status cryptroot")
+        assert rc == 0 and "type:    LUKS2" in out, f"cryptroot is not an open LUKS2 device:\n{out}"
+
+    append_serial_console(machine)
+    machine.send_console("poweroff\n")
+    machine.wait_for_shutdown()
+
+    target = create_machine(start_command(memory=MEMORY, cdrom=False), name="target")
+    target.start()
+
+    with subtest("first boot: a wrong cryptroot passphrase is refused, then the right one boots"):
+        unlock_cryptroot(target, WRONG_CRYPTROOT, CRYPTROOT)
+        transcript = console_text(target)
+        assert "Cryptography Setup for vault" not in transcript, "the vault was asked for at boot"
+        assert "disk-main-vault" not in transcript, "the vault was asked for at boot"
+
+    with subtest("/data is absent after boot: the vault stayed closed"):
+        login(target, "user", USER_PASS)
+        out, rc = sh(target, "id -un")
+        assert rc == 0 and out.strip() == "user", f"id -un printed {out!r}"
+        out, rc = sh(target, "hostname")
+        assert rc == 0 and out.strip() == "tower-amd", f"hostname printed {out!r}"
+        out, rc = sh(target, "findmnt -n /data || echo absent")
+        assert "absent" in out, f"/data is mounted:\n{out}"
+        out, rc = sh(target, "test -e /dev/mapper/vault && echo open || echo closed")
+        assert "closed" in out, f"the vault is open after boot:\n{out}"
+        out, rc = sh(target, "test ! -e /var/lib/sunflake/initial-passwords")
+        assert rc == 0, "the first-boot service left the password hashes behind"
+
+    # The documented sequence (sunflake modules/system/storage):
+    #   sudo systemctl start systemd-cryptsetup@vault.service && sudo mount /data
+    # The unit is generated from /etc/crypttab, which the installed system may
+    # not have; if it is missing or broken, that is the sunflake card
+    # t_42a2dbda's scope, not something to work around in the installer. The
+    # failure is recorded here and re-raised at the end, so the reboot and
+    # login evidence is still collected in the same run.
+    vaultFailure = None
+    with subtest("the vault unlocks on demand and /data mounts, then closes again"):
+        out, rc = sh(target, "systemctl cat systemd-cryptsetup@vault.service")
+        print(out)
+        if rc != 0:
+            vaultFailure = AssertionError(
+                "there is no systemd-cryptsetup@vault.service after boot, so the documented "
+                "`systemctl start systemd-cryptsetup@vault.service` cannot work (sunflake t_42a2dbda):\n" + out
+            )
+            print("VAULT ON DEMAND FAILED:", vaultFailure)
+        else:
+            start = len(target.get_console_log())
+            target.send_console("sudo systemctl start systemd-cryptsetup@vault.service\n")
+            # sudo asks for user's password, then systemd-cryptsetup asks for the
+            # vault's. Both prompts end without a newline, so they are answered
+            # blind, with time between them.
+            time.sleep(10)
+            target.send_console(USER_PASS + "\n")
+            time.sleep(10)
+            target.send_console(VAULT + "\n")
+            time.sleep(10)
+            transcript = target.get_console_log()[start:]
+            try:
+                out, rc = sh(target, "test -e /dev/mapper/vault && echo open || echo closed")
+                assert "open" in out, f"the vault did not open:\n{out}\n{transcript}"
+                # sudo's timestamp is still valid: mount no longer asks.
+                out, rc = sh(target, "sudo mount /data && mountpoint -q /data && echo mounted")
+                assert "mounted" in out, f"/data did not mount:\n{out}"
+                out, rc = sh(target, "sudo sh -c 'echo lane > /data/lane-marker' && cat /data/lane-marker")
+                assert rc == 0 and "lane" in out, f"could not write and read /data:\n{out}"
+                out, rc = sh(target, "sudo umount /data; sudo systemctl stop systemd-cryptsetup@vault.service; findmnt -n /data || echo unmounted; test -e /dev/mapper/vault && echo open || echo closed")
+                assert "unmounted" in out and "closed" in out, f"the vault did not close again:\n{out}"
+            except AssertionError as e:
+                vaultFailure = e
+                print("VAULT ON DEMAND FAILED:", e)
+
+    with subtest("second boot: the same single prompt and the same vault behavior"):
+        target.send_monitor_command("system_powerdown")
+        target.wait_for_shutdown()
+        second = create_machine(start_command(memory=MEMORY, cdrom=False), name="target2")
+        second.start()
+        unlock_cryptroot(second, WRONG_CRYPTROOT, CRYPTROOT)
+        transcript = console_text(second)
+        assert "Cryptography Setup for vault" not in transcript, "the vault was asked for on the second boot"
+        login(second, "user", USER_PASS)
+        out, rc = sh(second, "findmnt -n /data || echo absent")
+        assert "absent" in out, f"/data is mounted on the second boot:\n{out}"
+        second.send_monitor_command("system_powerdown")
+        second.wait_for_shutdown()
+
+    with subtest("no secret was ever printed"):
+        # The whole serial transcript of every boot in this run, the install
+        # log included (it is on the serial console too).
+        logs = "".join(m.get_console_log() for m in (machine, target, second))
+        leaked = [s for s in SECRETS if s in logs]
+        assert leaked == [], f"a secret appeared in the serial log: {leaked}"
+
+    if vaultFailure is not None:
+        raise vaultFailure
+  '';
+
+  # A test: the prelude, the fixture values, the script. `ocr` is only for the
+  # tests that read a screen (smoke, e2ePlain); the LUKS lane never does.
   mkTest =
-    name: timeout: memory: script:
+    {
+      name,
+      timeout,
+      memory,
+      script,
+      ocr ? true,
+    }:
     pkgs.testers.runNixOSTest {
       name = "sunflake-installer-${name}";
       nodes = { };
-      enableOCR = true;
+      enableOCR = ocr;
       globalTimeout = timeout;
       # There is no node, so the framework does not ask for KVM by default.
       requiredFeatures.kvm = true;
@@ -406,6 +707,11 @@ let
           ANSWERS = ${builtins.toJSON answers}
           WRONG_ANSWERS = ${builtins.toJSON wrongAnswers}
           PLAIN_ANSWERS = ${builtins.toJSON plainAnswers}
+          LUKS_ANSWERS = ${builtins.toJSON answers}
+          CRYPTROOT = ${builtins.toJSON cryptrootPass}
+          VAULT = ${builtins.toJSON vaultPass}
+          USER_PASS = ${builtins.toJSON userPass}
+          WRONG_CRYPTROOT = ${builtins.toJSON wrongCryptrootPass}
           SECRETS = ${builtins.toJSON secrets}
         ''
         + script;
@@ -413,236 +719,167 @@ let
 in
 {
   installerTests = {
-    smoke = mkTest "smoke" (2 * 60 * 60) 2048 ''
-      print("cache.nixos.org reachable from the builder:", host_has_network())
-      print("(not needed here: --dry-run makes no network request)")
+    smoke = mkTest {
+      name = "smoke";
+      timeout = 2 * 60 * 60;
+      memory = 2048;
+      script = ''
+        print("cache.nixos.org reachable from the builder:", host_has_network())
+        print("(not needed here: --dry-run makes no network request)")
 
-      machine = boot_iso()
+        machine = boot_iso()
 
-      with subtest("the disko wrapper is staged on the ISO"):
-          # The engine imports /iso/installer/disko-wrapper.nix (src/internal/
-          # engine DefaultPaths); a real install fails if the ISO content entry
-          # ever stops staging it. Existence only: its shape is what
-          # nix/checks/host-contract.nix asserts for every host.
-          out, rc = sh(machine, "test -f /iso/installer/disko-wrapper.nix")
-          assert rc == 0, f"/iso/installer/disko-wrapper.nix is not on the ISO:\n{out}"
+        with subtest("the disko wrapper is staged on the ISO"):
+            # The engine imports /iso/installer/disko-wrapper.nix (src/internal/
+            # engine DefaultPaths); a real install fails if the ISO content entry
+            # ever stops staging it. Existence only: its shape is what
+            # nix/checks/host-contract.nix asserts for every host.
+            out, rc = sh(machine, "test -f /iso/installer/disko-wrapper.nix")
+            assert rc == 0, f"/iso/installer/disko-wrapper.nix is not on the ISO:\n{out}"
 
-      with subtest("the host table is JSON and offers tower-amd"):
-          out, rc = sh(machine, "sunflake-install hosts")
-          assert rc == 0, f"sunflake-install hosts exited {rc}:\n{out}"
-          assert '"tower-amd"' in out, f"no tower-amd in the host table:\n{out}"
-          assert '"tower-amd-plain"' in out, f"no tower-amd-plain in the host table:\n{out}"
+        with subtest("the host table is JSON and offers tower-amd"):
+            out, rc = sh(machine, "sunflake-install hosts")
+            assert rc == 0, f"sunflake-install hosts exited {rc}:\n{out}"
+            assert '"tower-amd"' in out, f"no tower-amd in the host table:\n{out}"
+            assert '"tower-amd-plain"' in out, f"no tower-amd-plain in the host table:\n{out}"
 
-      with subtest("--dry-run prints the plan and exits 0"):
-          sh(machine, ANSWERS)
+        with subtest("--dry-run prints the plan and exits 0"):
+            sh(machine, ANSWERS)
 
-          out, rc = sh(machine, "sunflake-install run --answers ${answersFile} --dry-run")
-          assert rc == 0, f"--dry-run exited {rc}:\n{out}"
-          assert "disko" in out, f"the plan does not mention disko:\n{out}"
-          assert "nixos-install" in out, f"the plan does not mention nixos-install:\n{out}"
-          leaked = [s for s in SECRETS if s in out]
-          assert leaked == [], f"--dry-run printed secrets: {leaked}"
+            out, rc = sh(machine, "sunflake-install run --answers ${answersFile} --dry-run")
+            assert rc == 0, f"--dry-run exited {rc}:\n{out}"
+            assert "disko" in out, f"the plan does not mention disko:\n{out}"
+            assert "nixos-install" in out, f"the plan does not mention nixos-install:\n{out}"
+            leaked = [s for s in SECRETS if s in out]
+            assert leaked == [], f"--dry-run printed secrets: {leaked}"
 
-      with subtest("the unencrypted host plans without LUKS or /mnt/data"):
-          sh(machine, PLAIN_ANSWERS)
-          out, rc = sh(machine, "sunflake-install run --answers /tmp/answers-plain.json --dry-run")
-          assert rc == 0, f"plain --dry-run exited {rc}:\n{out}"
-          assert "mountpoint -q /mnt/srv" in out, f"the plain plan is missing /mnt/srv:\n{out}"
-          for bad in ("cryptroot", "vault", "/mnt/data", "/run/sunflake/luks-"):
-              assert bad not in out, f"the plain plan mentions {bad!r}:\n{out}"
+        with subtest("the unencrypted host plans without LUKS or /mnt/data"):
+            sh(machine, PLAIN_ANSWERS)
+            out, rc = sh(machine, "sunflake-install run --answers /tmp/answers-plain.json --dry-run")
+            assert rc == 0, f"plain --dry-run exited {rc}:\n{out}"
+            assert "mountpoint -q /mnt/srv" in out, f"the plain plan is missing /mnt/srv:\n{out}"
+            for bad in ("cryptroot", "vault", "/mnt/data", "/run/sunflake/luks-"):
+                assert bad not in out, f"the plain plan mentions {bad!r}:\n{out}"
 
-      with subtest("a wrong confirm is refused before anything is touched"):
-          sh(machine, WRONG_ANSWERS)
-          out, rc = sh(machine, "sunflake-install run --answers /tmp/answers-wrong.json --dry-run")
-          assert rc == 2, f"a wrong confirm exited {rc}, expected 2:\n{out}"
+        with subtest("a wrong confirm is refused before anything is touched"):
+            sh(machine, WRONG_ANSWERS)
+            out, rc = sh(machine, "sunflake-install run --answers /tmp/answers-wrong.json --dry-run")
+            assert rc == 2, f"a wrong confirm exited {rc}, expected 2:\n{out}"
 
-      machine.send_console("poweroff\n")
-      machine.wait_for_shutdown()
-    '';
+        machine.send_console("poweroff\n")
+        machine.wait_for_shutdown()
+      '';
+    };
 
-    e2e = mkTest "e2e" (8 * 60 * 60) 8192 ''
-      if not host_has_network():
-          raise RuntimeError(
-              "the builder has no network, so the VM cannot reach cache.nixos.org. "
-              "This test downloads the tower-amd closure inside the VM: build it with "
-              "`nix build .#installerTests.e2e --option sandbox false`."
-          )
+    # The LUKS acceptance lane (plan/sunflake-installer-serial-luks-lane.md):
+    # serial-first, answers-file install of the real tower-amd closure, then
+    # the installed system's boot, vault and login behavior.
+    luks = mkTest {
+      name = "luks";
+      timeout = 8 * 60 * 60;
+      memory = 8192;
+      ocr = false;
+      script = ''
+        if not host_has_network():
+            raise RuntimeError(
+                "the builder has no network, so the VM cannot reach cache.nixos.org. "
+                "This test downloads the tower-amd closure inside the VM: build it with "
+                "`nix build .#installerTests.luks --option sandbox false`."
+            )
 
-      machine = boot_iso()
+        machine = boot_serial_iso()
+        out, rc = sh(machine, "timeout 30 bash -c 'exec 3<>/dev/tcp/cache.nixos.org/443' && echo reachable")
+        assert rc == 0 and "reachable" in out, f"cache.nixos.org is not reachable from the VM:\n{out}"
 
-      with subtest("the VM can reach cache.nixos.org"):
-          out, rc = sh(
-              machine,
-              "command -v nmcli >/dev/null && nmcli networking on; "
-              + "( for i in $(seq 60); do ip -4 route show default | grep -q . && exit 0; sleep 2; done; exit 1 )",
-          )
-          assert rc == 0, f"the VM never got a default route:\n{out}"
-          out, rc = sh(machine, "timeout 30 bash -c 'exec 3<>/dev/tcp/cache.nixos.org/443' && echo reachable")
-          assert rc == 0 and "reachable" in out, f"cache.nixos.org is not reachable from the VM:\n{out}"
+        ${luksLane}
+      '';
+    };
 
-      with subtest("the engine installs tower-amd onto the blank disk"):
-          sh(machine, ANSWERS)
-          out, rc = sh(machine, "sunflake-install run --answers ${answersFile}", timeout=4 * 60 * 60)
-          print(out)
-          assert rc == 0, f"the install exited {rc}"
-          leaked = [s for s in SECRETS if s in out]
-          assert leaked == [], f"the install log printed secrets: {leaked}"
+    e2ePlain = mkTest {
+      name = "e2e-plain";
+      timeout = 8 * 60 * 60;
+      memory = 8192;
+      script = ''
+        if not host_has_network():
+            raise RuntimeError(
+                "the builder has no network, so the VM cannot reach cache.nixos.org. "
+                "This test downloads the tower-amd-plain closure inside the VM: build it with "
+                "`nix build .#installerTests.e2ePlain --option sandbox false`."
+            )
 
-      with subtest("the target holds what the engine steps promise"):
-          out, rc = sh(machine, "test -e /mnt/var/lib/sunflake/initial-passwords")
-          assert rc == 0, "the password hashes are missing from /mnt"
-          out, rc = sh(machine, "grep -c -E '^(root|user):[$]6[$]' /mnt/var/lib/sunflake/initial-passwords")
-          assert rc == 0 and out.strip() == "2", f"expected a SHA-512 hash each for root and user:\n{out}"
-          out, rc = sh(machine, "test -e /mnt/home/user/Projects/sunflake/flake.nix")
-          assert rc == 0, "the repository was not copied to /home/user/Projects/sunflake"
-          out, rc = sh(
-              machine,
-              "! grep -q PLACEHOLDER /run/sunflake/flake/modules/hosts/tower-amd/_hardware-configuration.nix",
-          )
-          assert rc == 0, "the hardware config on the installed system is still the placeholder"
+        machine = boot_iso()
 
-      # The one edit to the installed system: put the kernel console on the
-      # serial port, so the LUKS prompts and the login can be read exactly.
-      # Appended, not prepended: when several console= are given, the last one
-      # is /dev/console, and systemd's passphrase prompt goes there.
-      sh(
-          machine,
-          "for f in /mnt/boot/loader/entries/*.conf; do\n"
-          + "  if grep -q '^options ' \"$f\"; then sed -i 's/^options \\(.*\\)$/options \\1 console=ttyS0,115200n8/' \"$f\";\n"
-          + "  else echo 'options console=ttyS0,115200n8' >> \"$f\"; fi\ndone",
-      )
-      sh(machine, "sync")
-      machine.send_console("poweroff\n")
-      machine.wait_for_shutdown()
+        with subtest("the VM can reach cache.nixos.org"):
+            out, rc = sh(
+                machine,
+                "command -v nmcli >/dev/null && nmcli networking on; "
+                + "( for i in $(seq 60); do ip -4 route show default | grep -q . && exit 0; sleep 2; done; exit 1 )",
+            )
+            assert rc == 0, f"the VM never got a default route:\n{out}"
+            out, rc = sh(machine, "timeout 30 bash -c 'exec 3<>/dev/tcp/cache.nixos.org/443' && echo reachable")
+            assert rc == 0 and "reachable" in out, f"cache.nixos.org is not reachable from the VM:\n{out}"
 
-      target = create_machine(start_command(memory=MEMORY, cdrom=False), name="target")
-      target.start()
+        with subtest("the engine installs tower-amd-plain onto the blank disk"):
+            sh(machine, PLAIN_ANSWERS)
+            out, rc = sh(machine, "sunflake-install run --answers /tmp/answers-plain.json", timeout=4 * 60 * 60)
+            print(out)
+            assert rc == 0, f"the install exited {rc}"
+            leaked = [s for s in SECRETS if s in out]
+            assert leaked == [], f"the install log printed secrets: {leaked}"
 
-      with subtest("the installed disk asks for the two passphrases"):
-          # Ends at the login prompt of the serial console: the first thing
-          # after the prompts that the driver can read.
-          unlock(target, [("cryptroot", "cryptroot-unlock-a1"), ("vault", "vault-unlock-b2")])
+        with subtest("the target holds what the engine steps promise"):
+            out, rc = sh(machine, "test -e /mnt/var/lib/sunflake/initial-passwords")
+            assert rc == 0, "the password hashes are missing from /mnt"
+            out, rc = sh(machine, "grep -c -E '^(root|user):[$]6[$]' /mnt/var/lib/sunflake/initial-passwords")
+            assert rc == 0 and out.strip() == "2", f"expected a SHA-512 hash each for root and user:\n{out}"
+            out, rc = sh(machine, "test -e /mnt/home/user/Projects/sunflake/flake.nix")
+            assert rc == 0, "the repository was not copied to /home/user/Projects/sunflake"
+            out, rc = sh(
+                machine,
+                "! grep -q PLACEHOLDER /run/sunflake/flake/modules/hosts/tower-amd-plain/_hardware-configuration.nix",
+            )
+            assert rc == 0, "the hardware config on the installed system is still the placeholder"
+            out, rc = sh(machine, "test ! -e /mnt/data")
+            assert rc == 0, "the unencrypted target has a /data mount point"
 
-      with subtest("user can log in with the installer's password"):
-          login(target, "user", "user-login-d4")
-          out, rc = sh(target, "id -un")
-          assert rc == 0 and out.strip() == "user", f"id -un printed {out!r}"
-          out, rc = sh(target, "hostname")
-          assert rc == 0 and out.strip() == "tower-amd", f"hostname printed {out!r}"
-          out, rc = sh(target, "test ! -e /var/lib/sunflake/initial-passwords")
-          assert rc == 0, "the first-boot service left the password hashes behind"
+        append_serial_console(machine)
+        machine.send_console("poweroff\n")
+        machine.wait_for_shutdown()
 
-      # tty2 is a console login: Ctrl-Alt-F2, then user and the password, on
-      # the keyboard. The screen is not read back (that would be OCR again);
-      # logind's session list says whether the login succeeded, and tty2's own
-      # `id -un` cannot be seen from here.
-      with subtest("tty2 is a console login"):
-          target.send_key("ctrl-alt-f2")
-          out, rc = sh(target, "( for i in $(seq 1 60); do pgrep -f 'agetty.*tty2' >/dev/null && exit 0; sleep 1; done; exit 1 )")
-          assert rc == 0, "no getty appeared on tty2"
-          time.sleep(3)
-          for attempt in range(3):
-              target.send_chars("user\n", delay=0.05)
-              time.sleep(3)
-              target.send_chars("user-login-d4\n", delay=0.05)
-              time.sleep(5)
-              out, rc = sh(target, "loginctl list-sessions --no-legend | grep -q 'user.*tty2'")
-              if rc == 0:
-                  break
-          assert rc == 0, f"user has no session on tty2:\n{out}"
+        target = create_machine(start_command(memory=MEMORY, cdrom=False), name="target")
+        target.start()
 
-      target.send_monitor_command("system_powerdown")
-      target.wait_for_shutdown()
-    '';
+        with subtest("the installed disk boots without a LUKS prompt"):
+            # No passphrases to answer: wait straight for the serial login banner.
+            unlock(target, [])
 
-    e2ePlain = mkTest "e2e-plain" (8 * 60 * 60) 8192 ''
-      if not host_has_network():
-          raise RuntimeError(
-              "the builder has no network, so the VM cannot reach cache.nixos.org. "
-              "This test downloads the tower-amd-plain closure inside the VM: build it with "
-              "`nix build .#installerTests.e2ePlain --option sandbox false`."
-          )
+        with subtest("user can log in with the installer's password"):
+            login(target, "user", "user-login-d4")
+            out, rc = sh(target, "id -un")
+            assert rc == 0 and out.strip() == "user", f"id -un printed {out!r}"
+            out, rc = sh(target, "hostname")
+            assert rc == 0 and out.strip() == "tower-amd-plain", f"hostname printed {out!r}"
+            out, rc = sh(target, "test ! -e /var/lib/sunflake/initial-passwords")
+            assert rc == 0, "the first-boot service left the password hashes behind"
 
-      machine = boot_iso()
+        with subtest("tty2 is a console login"):
+            target.send_key("ctrl-alt-f2")
+            out, rc = sh(target, "( for i in $(seq 1 60); do pgrep -f 'agetty.*tty2' >/dev/null && exit 0; sleep 1; done; exit 1 )")
+            assert rc == 0, "no getty appeared on tty2"
+            time.sleep(3)
+            for attempt in range(3):
+                target.send_chars("user\n", delay=0.05)
+                time.sleep(3)
+                target.send_chars("user-login-d4\n", delay=0.05)
+                time.sleep(5)
+                out, rc = sh(target, "loginctl list-sessions --no-legend | grep -q 'user.*tty2'")
+                if rc == 0:
+                    break
+            assert rc == 0, f"user has no session on tty2:\n{out}"
 
-      with subtest("the VM can reach cache.nixos.org"):
-          out, rc = sh(
-              machine,
-              "command -v nmcli >/dev/null && nmcli networking on; "
-              + "( for i in $(seq 60); do ip -4 route show default | grep -q . && exit 0; sleep 2; done; exit 1 )",
-          )
-          assert rc == 0, f"the VM never got a default route:\n{out}"
-          out, rc = sh(machine, "timeout 30 bash -c 'exec 3<>/dev/tcp/cache.nixos.org/443' && echo reachable")
-          assert rc == 0 and "reachable" in out, f"cache.nixos.org is not reachable from the VM:\n{out}"
-
-      with subtest("the engine installs tower-amd-plain onto the blank disk"):
-          sh(machine, PLAIN_ANSWERS)
-          out, rc = sh(machine, "sunflake-install run --answers /tmp/answers-plain.json", timeout=4 * 60 * 60)
-          print(out)
-          assert rc == 0, f"the install exited {rc}"
-          leaked = [s for s in SECRETS if s in out]
-          assert leaked == [], f"the install log printed secrets: {leaked}"
-
-      with subtest("the target holds what the engine steps promise"):
-          out, rc = sh(machine, "test -e /mnt/var/lib/sunflake/initial-passwords")
-          assert rc == 0, "the password hashes are missing from /mnt"
-          out, rc = sh(machine, "grep -c -E '^(root|user):[$]6[$]' /mnt/var/lib/sunflake/initial-passwords")
-          assert rc == 0 and out.strip() == "2", f"expected a SHA-512 hash each for root and user:\n{out}"
-          out, rc = sh(machine, "test -e /mnt/home/user/Projects/sunflake/flake.nix")
-          assert rc == 0, "the repository was not copied to /home/user/Projects/sunflake"
-          out, rc = sh(
-              machine,
-              "! grep -q PLACEHOLDER /run/sunflake/flake/modules/hosts/tower-amd-plain/_hardware-configuration.nix",
-          )
-          assert rc == 0, "the hardware config on the installed system is still the placeholder"
-          out, rc = sh(machine, "test ! -e /mnt/data")
-          assert rc == 0, "the unencrypted target has a /data mount point"
-
-      # Same one edit as e2e: put the kernel console on the serial port so the
-      # login and getty output can be read exactly.
-      sh(
-          machine,
-          "for f in /mnt/boot/loader/entries/*.conf; do\n"
-          + "  if grep -q '^options ' \"$f\"; then sed -i 's/^options \\(.*\\)$/options \\1 console=ttyS0,115200n8/' \"$f\";\n"
-          + "  else echo 'options console=ttyS0,115200n8' >> \"$f\"; fi\ndone",
-      )
-      sh(machine, "sync")
-      machine.send_console("poweroff\n")
-      machine.wait_for_shutdown()
-
-      target = create_machine(start_command(memory=MEMORY, cdrom=False), name="target")
-      target.start()
-
-      with subtest("the installed disk boots without a LUKS prompt"):
-          # No passphrases to answer: wait straight for the serial login banner.
-          unlock(target, [])
-
-      with subtest("user can log in with the installer's password"):
-          login(target, "user", "user-login-d4")
-          out, rc = sh(target, "id -un")
-          assert rc == 0 and out.strip() == "user", f"id -un printed {out!r}"
-          out, rc = sh(target, "hostname")
-          assert rc == 0 and out.strip() == "tower-amd-plain", f"hostname printed {out!r}"
-          out, rc = sh(target, "test ! -e /var/lib/sunflake/initial-passwords")
-          assert rc == 0, "the first-boot service left the password hashes behind"
-
-      with subtest("tty2 is a console login"):
-          target.send_key("ctrl-alt-f2")
-          out, rc = sh(target, "( for i in $(seq 1 60); do pgrep -f 'agetty.*tty2' >/dev/null && exit 0; sleep 1; done; exit 1 )")
-          assert rc == 0, "no getty appeared on tty2"
-          time.sleep(3)
-          for attempt in range(3):
-              target.send_chars("user\n", delay=0.05)
-              time.sleep(3)
-              target.send_chars("user-login-d4\n", delay=0.05)
-              time.sleep(5)
-              out, rc = sh(target, "loginctl list-sessions --no-legend | grep -q 'user.*tty2'")
-              if rc == 0:
-                  break
-          assert rc == 0, f"user has no session on tty2:\n{out}"
-
-      target.send_monitor_command("system_powerdown")
-      target.wait_for_shutdown()
-    '';
+        target.send_monitor_command("system_powerdown")
+        target.wait_for_shutdown()
+      '';
+    };
   };
 }

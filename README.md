@@ -35,7 +35,7 @@ on the same tty, and Ctrl-Alt-F2 opens another for `nmcli` or a look around.
 | `checks.x86_64-linux.luks-contract` | the LUKS boot contract (`plan/sunflake-installer-luks-acceptance.md`): one stage-1 prompt per boot-critical device, vault `noauto`, `/data` not mounted at boot |
 | `checks.x86_64-linux.go-fmt`, `.go-vet` | `gofmt -l` and `go vet ./...` over `src/` |
 | `checks.x86_64-linux.sunflake-hwlab` | the lab runner's tests: allowlist, approval refusal, serial parsing, locking, the secret scan |
-| `installerTests.{smoke,e2e,e2ePlain}` | VM tests of the built ISO (`nix build .#installerTests.smoke`) |
+| `installerTests.{smoke,luks,e2ePlain}` | VM tests of the built ISO (`nix build .#installerTests.smoke`; `luks` is the serial-first encrypted-install lane) |
 
 ## What is on the ISO
 
@@ -97,5 +97,6 @@ nix build .#installerIso
 nix build -L .#installerTests.smoke   # needs KVM
 ```
 
-`e2e` and `e2ePlain` need a network outside the build sandbox:
-`nix build .#installerTests.e2e --option sandbox false`.
+`luks` and `e2ePlain` need a network outside the build sandbox:
+`nix build -L .#installerTests.luks --option sandbox false` or
+`nix build -L .#installerTests.e2ePlain --option sandbox false`.

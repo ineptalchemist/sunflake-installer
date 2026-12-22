@@ -49,7 +49,7 @@ The installer for the sunflake NixOS configuration: the Go engine/TUI
   `nix/checks/host-contract.nix` imports the wrapper the same way disko does
   for every host.
 - **`installerTests` is a top-level output, not `checks`**, so
-  `nix flake check` does not follow it: the VM tests need KVM, and `e2e` /
+  `nix flake check` does not follow it: the VM tests need KVM, and `luks` /
   `e2ePlain` need a network outside the sandbox.
 
 ## Ground rules
@@ -77,6 +77,8 @@ The installer for the sunflake NixOS configuration: the Go engine/TUI
   `go test` as its check.
 - `nix/checks/host-contract.nix` — wrapper shape, LUKS table and first-boot
   wiring for every host the locked sunflake offers.
-- `nix/tests/vm.nix` — `installerTests.{smoke,e2e,e2ePlain}`: boot the built
-  ISO, drive the engine, read the serial console.
+- `nix/tests/vm.nix` — `installerTests.{smoke,luks,e2ePlain}`: boot the built
+  ISO, drive the engine, read the serial console. `luks` is the serial-first
+  encrypted-install acceptance lane; its design is
+  `plan/sunflake-installer-serial-luks-lane.md`.
 - `plan/` — the installer design notes (v2–v4 and supporting notes), copied from sunflake.
