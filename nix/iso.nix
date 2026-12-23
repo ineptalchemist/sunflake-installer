@@ -26,8 +26,8 @@ let
   # The one data contract with sunflake: hosts and repos.
   # - `hosts` is the installable-host table (diskoConfig, hardwareConfig,
   #   generateHardwareConfig, luksDevices, passwords, desktopHome,
-  #   mountPoints). Paths are relative to the sunflake flake root on the ISO
-  #   (/iso/sunflake).
+  #   mountPoints, partitionLabels). Paths are relative to the sunflake flake
+  #   root on the ISO (/iso/sunflake).
   # - `repos` is [{ name; source; }], one per rig input; their sources are
   #   copied to /repos/<name> and the installer overrides them by path, which
   #   is what avoids a token on the installer.

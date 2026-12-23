@@ -65,7 +65,7 @@ func ListDisks(ctx context.Context, r Runner, installerLabel string) (disks []ls
 // disk's partitions (and mappings) under it, which is what the disk screen
 // flags and what Inspect reads the mount points from.
 func listDisks(ctx context.Context, r Runner) ([]lsblk.Disk, error) {
-	data, err := r.Output(ctx, "lsblk", "--json", "-b", "-o", "NAME,SIZE,MODEL,SERIAL,TRAN,TYPE,FSTYPE,MOUNTPOINTS,ROTA")
+	data, err := r.Output(ctx, "lsblk", "--json", "-b", "-o", "NAME,SIZE,MODEL,SERIAL,TRAN,TYPE,FSTYPE,MOUNTPOINTS,ROTA,PARTLABEL")
 	if err != nil {
 		return nil, fmt.Errorf("listing disks: %w", err)
 	}
@@ -167,7 +167,7 @@ func CheckEnvironment(env Environment, host *hosts.Host) []string {
 // CheckDisk applies the rules about the chosen disk. devExists and sysBlock
 // say whether /dev/<name> and /sys/block/<name> exist; probe is what Inspect
 // found, and may be the zero value.
-func CheckDisk(a answers.Answers, probe DiskProbe, devExists, sysBlock bool) []string {
+func CheckDisk(a answers.Answers, host *hosts.Host, probe DiskProbe, devExists, sysBlock bool) []string {
 	var errs []string
 	disk := a.Disk
 	if !plainDevice(disk) {
@@ -193,6 +193,22 @@ func CheckDisk(a answers.Answers, probe DiskProbe, devExists, sysBlock bool) []s
 	}
 	if len(probe.Mounts) > 0 {
 		errs = append(errs, fmt.Sprintf("disk %q has mounted partitions (%s); unmount them or choose another disk", disk, strings.Join(probe.Mounts, ", ")))
+	}
+	if host != nil {
+		for _, other := range probe.Disks {
+			if other.Name == probe.Resolved {
+				continue
+			}
+			have := map[string]bool{}
+			for _, label := range other.AllPartLabels() {
+				have[label] = true
+			}
+			for _, label := range host.PartitionLabels {
+				if have[label] {
+					errs = append(errs, fmt.Sprintf("partition label %q already exists on /dev/%s, another attached disk; relabel or detach that disk before installing", label, other.Name))
+				}
+			}
+		}
 	}
 	if a.Confirm != answers.ExpectedConfirm(disk) {
 		errs = append(errs, fmt.Sprintf("confirm is not exactly %q", answers.ExpectedConfirm(disk)))

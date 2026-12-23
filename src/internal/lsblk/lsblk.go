@@ -35,6 +35,7 @@ type Child struct {
 	Size        int64    // bytes
 	Type        string   // part, crypt, lvm, ...
 	FSType      string   // vfat, crypto_LUKS, btrfs, ...
+	PartLabel   string   // GPT partition label (PARTLABEL), empty if unset
 	Mountpoints []string // where it is mounted; "[SWAP]" means swap
 	Children    []Child
 }
@@ -52,6 +53,22 @@ func (d Disk) AllMountpoints() []string {
 	}
 	walk(d.Children)
 	return mounts
+}
+
+// AllPartLabels is every GPT partition label on the disk or anywhere under it.
+func (d Disk) AllPartLabels() []string {
+	var labels []string
+	var walk func([]Child)
+	walk = func(children []Child) {
+		for _, c := range children {
+			if c.PartLabel != "" {
+				labels = append(labels, c.PartLabel)
+			}
+			walk(c.Children)
+		}
+	}
+	walk(d.Children)
+	return labels
 }
 
 // InUse reports whether the disk already holds something: any partition or
@@ -86,6 +103,7 @@ type blockDevice struct {
 	Tran        string        `json:"tran"`
 	Type        string        `json:"type"`
 	FSType      string        `json:"fstype"`
+	PartLabel   string        `json:"partlabel"`
 	Rota        bool          `json:"rota"`
 	Mountpoints []string      `json:"mountpoints"`
 	Children    []blockDevice `json:"children"`
@@ -105,7 +123,7 @@ func mounts(in []string) []string {
 
 // child converts a nested device, and everything under it, to a Child.
 func (b blockDevice) child() Child {
-	c := Child{Name: b.Name, Size: b.Size, Type: b.Type, FSType: b.FSType, Mountpoints: mounts(b.Mountpoints)}
+	c := Child{Name: b.Name, Size: b.Size, Type: b.Type, FSType: b.FSType, PartLabel: b.PartLabel, Mountpoints: mounts(b.Mountpoints)}
 	for _, ch := range b.Children {
 		c.Children = append(c.Children, ch.child())
 	}

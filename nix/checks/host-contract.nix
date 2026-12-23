@@ -8,8 +8,9 @@
 # for every host the installer offers, and fails the build if its shape is
 # wrong. It also pins the facts the engine relies on and cannot check before a
 # wipe: that `luksDevices` names exactly the LUKS devices in the layout, that
-# the host imports both first-boot services (passwords and the prebuilt home
-# activation), and that its explicitly named `desktopHome` configuration
+# `partitionLabels` are explicit, unique to one host and match `_disko.nix`,
+# that the host imports both first-boot services (passwords and the prebuilt
+# home activation), and that its explicitly named `desktopHome` configuration
 # (`user@<host>-desktop`) exists. The full `user@<host>` profile is not staged
 # by the installer; it is left for a later `rebuild home`.
 #
@@ -30,6 +31,38 @@ let
   # The LUKS partitions of a wrapped layout, by device name.
   luksPartitions =
     disk: lib.filterAttrs (_: p: (p ? content) && p.content.type == "luks") disk.content.partitions;
+
+  # Explicit GPT partition labels in a host's _disko.nix, in a stable order.
+  diskoPartitionLabels =
+    name:
+    let
+      cfg = import "${inputs.sunflake}/${hosts.${name}.diskoConfig}";
+      disks = builtins.attrValues (cfg.disko.devices.disk or { });
+    in
+    lib.sort builtins.lessThan (
+      lib.concatMap (
+        disk: map (partition: partition.label or "") (builtins.attrValues (disk.content.partitions or { }))
+      ) disks
+    );
+
+  # Partition labels are global in /dev/disk/by-partlabel; every host must use
+  # labels no other host uses.
+  allHostedLabels = lib.concatMap (
+    name:
+    map (label: {
+      host = name;
+      inherit label;
+    }) (hosts.${name}.partitionLabels or [ ])
+  ) (builtins.attrNames hosts);
+  duplicateLabelGroups = lib.filterAttrs (_: entries: builtins.length entries > 1) (
+    lib.groupBy (entry: entry.label) (builtins.filter (entry: entry.label != "") allHostedLabels)
+  );
+  duplicateLabelProblems = lib.mapAttrsToList (
+    label: entries:
+    "partition label '${label}' is used more than once (${
+      lib.concatStringsSep ", " (map (e: e.host) entries)
+    })"
+  ) duplicateLabelGroups;
 
   # Every LUKS device in the layout must get a passphrase file, and nothing
   # else may change: the device path and the password files are the whole
@@ -81,9 +114,18 @@ let
         system = inputs.sunflake.nixosConfigurations.${name}.config;
         expectedDesktopHome = "user@${name}-desktop";
         desktopHome = host.desktopHome or "";
+        plannedLabels = host.partitionLabels or [ ];
+        actualLabels = diskoPartitionLabels name;
       in
       problemsFor name
       ++ [
+        (lib.optional (plannedLabels == [ ]) "${name}: partitionLabels is empty")
+        (lib.optional (lib.any (label: label == "") plannedLabels)
+          "${name}: partitionLabels contains an empty label; every partition in _disko.nix must set an explicit label"
+        )
+        (lib.optional (plannedLabels != actualLabels)
+          "${name}: partitionLabels in the installer host table (${toString plannedLabels}) do not match _disko.nix (${toString actualLabels})"
+        )
         (lib.optional (
           host.passwords != "firstboot"
         ) "${name}: passwords is '${host.passwords}'; the engine only implements 'firstboot'")
@@ -114,7 +156,7 @@ let
     ) hosts
   );
 
-  problems = lib.unique hostProblems;
+  problems = lib.unique (hostProblems ++ duplicateLabelProblems);
 in
 {
   installer = pkgs.runCommand "sunflake-installer-check" { } ''

@@ -25,6 +25,7 @@ func testTable() *hosts.Table {
 			GenerateHardwareConfig: true,
 			LuksDevices:            []string{"cryptroot", "vault"},
 			MountPoints:            []string{"/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/agents", "/mnt/data"},
+			PartitionLabels:        []string{"sunflake-tower-esp", "sunflake-tower-cryptroot"},
 			Passwords:              "firstboot",
 			DesktopHome:            "user@tower-desktop",
 		}},
@@ -260,6 +261,22 @@ func TestCheckDisk(t *testing.T) {
 			want: []string{`disk "/dev/nvme0n1" has mounted partitions ([SWAP]); unmount them or choose another disk`},
 		},
 		{
+			name: "colliding partition label on another disk",
+			edit: func(_ *answers.Answers, p *DiskProbe, _ *bool, _ *bool) {
+				p.Disks = append(p.Disks, lsblk.Disk{
+					Name: "sdb", Type: "disk", Serial: "OTHER",
+					Children: []lsblk.Child{{Name: "sdb1", Type: "part", PartLabel: "sunflake-tower-esp"}},
+				})
+			},
+			want: []string{`partition label "sunflake-tower-esp" already exists on /dev/sdb, another attached disk; relabel or detach that disk before installing`},
+		},
+		{
+			name: "the target's own old label is allowed on reinstall",
+			edit: func(_ *answers.Answers, p *DiskProbe, _ *bool, _ *bool) {
+				p.Disks[0].Children = []lsblk.Child{{Name: "nvme0n1p1", Type: "part", PartLabel: "sunflake-tower-esp"}}
+			},
+		},
+		{
 			name: "confirm mismatch",
 			edit: func(a *answers.Answers, _ *DiskProbe, _ *bool, _ *bool) { a.Confirm = "WIPE /dev/nvme0n2" },
 			want: []string{`confirm is not exactly "WIPE /dev/nvme0n1"`},
@@ -282,12 +299,13 @@ func TestCheckDisk(t *testing.T) {
 			want: []string{`/dev/sr0 is a rom device, not a disk`},
 		},
 	}
+	host, _ := testTable().Host("tower")
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			a, p := testAnswers(), testProbe()
 			dev, sys := true, true
 			tc.edit(&a, &p, &dev, &sys)
-			got := CheckDisk(a, p, dev, sys)
+			got := CheckDisk(a, host, p, dev, sys)
 			if strings.Join(got, "\n") != strings.Join(tc.want, "\n") {
 				t.Errorf("CheckDisk = %q\nwant %q", got, tc.want)
 			}
@@ -419,6 +437,30 @@ func runOptions(t *testing.T, p Paths, r *fakeRunner, dry bool) Options {
 		// installer's shape of; the fixture has the rest.
 		Exists:    func(string) bool { return true },
 		WholeDisk: func(string) (bool, bool) { return true, true },
+	}
+}
+
+func TestRunRefusesWhenAPlannedPartitionLabelExistsOnAnotherDisk(t *testing.T) {
+	p, r := fixture(t)
+	opts := runOptions(t, p, r, true)
+	opts.Inspect = func(context.Context, string) (DiskProbe, error) {
+		probe := testProbe()
+		probe.Disks = append(probe.Disks, lsblk.Disk{
+			Name: "sdb", Type: "disk", Serial: "OTHER",
+			Children: []lsblk.Child{{Name: "sdb1", Type: "part", PartLabel: "sunflake-tower-esp"}},
+		})
+		return probe, nil
+	}
+	err := Run(context.Background(), opts)
+	var refused *RefusedError
+	if !errors.As(err, &refused) || ExitCode(err) != 2 {
+		t.Fatalf("Run = %v, want a pre-flight refusal", err)
+	}
+	if len(refused.Reasons) != 1 || !strings.Contains(refused.Reasons[0], `partition label "sunflake-tower-esp" already exists on /dev/sdb`) {
+		t.Errorf("refusal reasons = %q", refused.Reasons)
+	}
+	if len(r.calls) != 0 {
+		t.Errorf("a refused run executed %v", r.argvs())
 	}
 }
 

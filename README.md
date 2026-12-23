@@ -61,14 +61,17 @@ Everything host-side comes through one data contract:
 inputs.sunflake.installer = {
   hosts;   # the installable-host table: diskoConfig, hardwareConfig,
            # generateHardwareConfig, luksDevices, passwords, desktopHome,
-           # mountPoints
+           # mountPoints, partitionLabels
   repos;   # [{ name; source; }] — the rig sources, one per locked input
 };
 ```
 
 `desktopHome` explicitly names the base desktop home configuration the
 installer prebuilds (`user@<host>-desktop`), separate from the full
-`user@<host>` profile. The hosts JSON the engine reads is built from those two:
+`user@<host>` profile. `partitionLabels` lists the host's explicit GPT
+partition labels; the installer refuses to install when another attached disk
+already carries one of them, because `/dev/disk/by-partlabel` is global. The
+hosts JSON the engine reads is built from those two:
 `{"privateInputs":[names...],"hosts":{...}}`. Its schema is fixed — the Go
 code in `src/internal/hosts/` reads and validates it, and
 `nix/checks/host-contract.nix` guards the wrapper and the table against it,

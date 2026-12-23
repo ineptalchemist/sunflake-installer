@@ -43,6 +43,11 @@ type Host struct {
 	// checks and chmods them after partitioning and installing. An
 	// unencrypted layout without /data has no /mnt/data.
 	MountPoints []string `json:"mountPoints"`
+	// PartitionLabels are the explicit GPT labels the host's disko layout
+	// creates. /dev/disk/by-partlabel is global across attached disks, so
+	// the engine refuses to install when another disk already carries one of
+	// these labels.
+	PartitionLabels []string `json:"partitionLabels"`
 	// Passwords selects how accounts get a password. Only
 	// PasswordsFirstboot is implemented.
 	Passwords string `json:"passwords"`
@@ -58,6 +63,7 @@ var (
 	safeDevice     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 	safePath       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
 	safeHomeConfig = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@._-]*$`)
+	safePartLabel  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
 // SafeRelativePath reports whether p can be joined to a flake root without
@@ -154,6 +160,19 @@ func (h *Host) validate() []string {
 			errs = append(errs, fmt.Sprintf("luksDevices %q: listed twice", name))
 		}
 		seen[name] = true
+	}
+	if len(h.PartitionLabels) == 0 {
+		errs = append(errs, "partitionLabels: empty")
+	}
+	seenLabels := map[string]bool{}
+	for _, label := range h.PartitionLabels {
+		if !safePartLabel.MatchString(label) {
+			errs = append(errs, fmt.Sprintf("partitionLabels %q: use letters, digits, '.', '_' and '-'", label))
+		}
+		if seenLabels[label] {
+			errs = append(errs, fmt.Sprintf("partitionLabels %q: listed twice", label))
+		}
+		seenLabels[label] = true
 	}
 	if h.Passwords == "" {
 		errs = append(errs, "passwords: empty")

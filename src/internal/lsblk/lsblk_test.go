@@ -9,7 +9,7 @@ func TestParseDisks(t *testing.T) {
 	out := `{"blockdevices":[
 	 {"name":"nvme0n1","size":500107862016,"model":"Samsung SSD 970","serial":"S466","tran":"nvme","type":"disk","rota":false,"mountpoints":[null],
 	  "children":[
-	   {"name":"nvme0n1p1","size":1073741824,"type":"part","fstype":"vfat","mountpoints":["/boot"]},
+	   {"name":"nvme0n1p1","size":1073741824,"type":"part","fstype":"vfat","partlabel":"sunflake-tower-esp","mountpoints":["/boot"]},
 	   {"name":"nvme0n1p2","size":884763262976,"type":"part","fstype":"crypto_LUKS","mountpoints":[],
 	    "children":[{"name":"cryptroot","size":884746485760,"type":"crypt","fstype":"btrfs","mountpoints":["/","/nix"]}]}
 	  ]},
@@ -48,8 +48,11 @@ func TestParseDisks(t *testing.T) {
 	if disks[1].InUse() {
 		t.Error("a blank disk is InUse")
 	}
-	if p := disks[0].Children; len(p) != 2 || p[0].FSType != "vfat" || p[1].Children[0].Name != "cryptroot" {
+	if p := disks[0].Children; len(p) != 2 || p[0].FSType != "vfat" || p[0].PartLabel != "sunflake-tower-esp" || p[1].Children[0].Name != "cryptroot" {
 		t.Errorf("children = %+v", disks[0].Children)
+	}
+	if got := strings.Join(disks[0].AllPartLabels(), ","); got != "sunflake-tower-esp" {
+		t.Errorf("AllPartLabels = %q", got)
 	}
 	if _, err := ParseDisks([]byte("not json")); err == nil {
 		t.Error("ParseDisks accepted invalid JSON")

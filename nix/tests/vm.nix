@@ -671,6 +671,18 @@ let
         out, rc = sh(machine, "cryptsetup status cryptroot")
         assert rc == 0 and "type:    LUKS2" in out, f"cryptroot is not an open LUKS2 device:\n{out}"
 
+    with subtest("the installed system pins its boot and vault devices to this host's partition labels"):
+        out, rc = sh(machine, "lsblk -no PARTLABEL /dev/vda1")
+        assert rc == 0 and out.strip() == "sunflake-tower-amd-esp", (
+            f"the target ESP has the wrong partition label:\n{out}"
+        )
+        out, rc = sh(
+            machine,
+            "grep -q '/dev/disk/by-partlabel/sunflake-tower-amd-esp' /mnt/etc/fstab && "
+            "grep -q '/dev/disk/by-partlabel/sunflake-tower-amd-vault' /mnt/etc/crypttab && echo pinned",
+        )
+        assert rc == 0 and "pinned" in out, f"fstab/crypttab do not use this host's partition labels:\n{out}"
+
     with subtest("the target store holds the prebuilt Home Manager generation"):
         out, rc = sh(machine, "cat /mnt/var/lib/sunflake/home-activation")
         assert rc == 0, f"the home activation marker is missing:\n{out}"
@@ -981,6 +993,9 @@ in
             assert rc == 0, f"sunflake-install hosts exited {rc}:\n{out}"
             assert '"tower-amd"' in out, f"no tower-amd in the host table:\n{out}"
             assert '"tower-amd-plain"' in out, f"no tower-amd-plain in the host table:\n{out}"
+            assert '"partitionLabels": ["sunflake-tower-amd-esp"' in out or '"sunflake-tower-amd-esp"' in out, (
+                f"the host table does not carry the planned partition labels:\n{out}"
+            )
 
         with subtest("--dry-run prints the plan and exits 0"):
             sh(machine, ANSWERS)

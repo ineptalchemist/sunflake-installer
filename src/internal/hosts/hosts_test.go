@@ -14,6 +14,7 @@ const good = `{
       "generateHardwareConfig": true,
       "luksDevices": ["cryptroot", "vault"],
       "mountPoints": ["/mnt", "/mnt/boot", "/mnt/data", "/mnt/home", "/mnt/nix", "/mnt/agents"],
+      "partitionLabels": ["sunflake-tower-esp", "sunflake-tower-cryptroot"],
       "passwords": "firstboot",
       "desktopHome": "user@tower-desktop"
     }
@@ -32,7 +33,7 @@ func TestParseAcceptsTheGeneratedTable(t *testing.T) {
 	if !ok {
 		t.Fatal("tower missing")
 	}
-	if !h.GenerateHardwareConfig || len(h.LuksDevices) != 2 || len(h.MountPoints) != 6 || h.Passwords != PasswordsFirstboot || h.DesktopHome != "user@tower-desktop" {
+	if !h.GenerateHardwareConfig || len(h.LuksDevices) != 2 || len(h.MountPoints) != 6 || len(h.PartitionLabels) != 2 || h.PartitionLabels[0] != "sunflake-tower-esp" || h.Passwords != PasswordsFirstboot || h.DesktopHome != "user@tower-desktop" {
 		t.Errorf("tower decoded as %+v", h)
 	}
 	if err := h.Installable(); err != nil {
@@ -61,6 +62,7 @@ func TestValidateRejectsBrokenTables(t *testing.T) {
 				`host "tower": desktopHome "": must be a Home Manager configuration name`,
 				`host "tower": diskoConfig "": must be a .nix path relative to the flake root`,
 				`host "tower": hardwareConfig "": must be a .nix path relative to the flake root`,
+				`host "tower": partitionLabels: empty`,
 				`host "tower": passwords: empty`,
 				"no privateInputs",
 			},
@@ -82,11 +84,12 @@ func TestValidateRejectsBrokenTables(t *testing.T) {
 			table: Table{
 				PrivateInputs: []string{"buddybox"},
 				Hosts: map[string]*Host{"tower": {
-					DiskoConfig:    "/etc/passwd",
-					HardwareConfig: "hosts/../../etc/x.nix",
-					LuksDevices:    []string{"a/b", "vault", "vault"},
-					Passwords:      "",
-					DesktopHome:    "user@bad name",
+					DiskoConfig:     "/etc/passwd",
+					HardwareConfig:  "hosts/../../etc/x.nix",
+					LuksDevices:     []string{"a/b", "vault", "vault"},
+					PartitionLabels: []string{"bad label", "dup", "dup"},
+					Passwords:       "",
+					DesktopHome:     "user@bad name",
 				}},
 			},
 			want: []string{
@@ -95,6 +98,8 @@ func TestValidateRejectsBrokenTables(t *testing.T) {
 				`host "tower": hardwareConfig "hosts/../../etc/x.nix": must be a .nix path relative to the flake root`,
 				`host "tower": luksDevices "a/b": use letters, digits, '-' and '_'`,
 				`host "tower": luksDevices "vault": listed twice`,
+				`host "tower": partitionLabels "bad label": use letters, digits, '.', '_' and '-'`,
+				`host "tower": partitionLabels "dup": listed twice`,
 				`host "tower": passwords: empty`,
 			},
 		},
@@ -108,6 +113,7 @@ func TestValidateRejectsBrokenTables(t *testing.T) {
 				`host "tower": desktopHome "": must be a Home Manager configuration name`,
 				`host "tower": diskoConfig "": must be a .nix path relative to the flake root`,
 				`host "tower": hardwareConfig "": must be a .nix path relative to the flake root`,
+				`host "tower": partitionLabels: empty`,
 				`host "tower": passwords: empty`,
 			},
 		},
@@ -132,6 +138,7 @@ func TestParseAcceptsAnUnencryptedHost(t *testing.T) {
       "generateHardwareConfig": true,
       "luksDevices": [],
       "mountPoints": ["/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/agents"],
+      "partitionLabels": ["sunflake-plain-esp", "sunflake-plain-root"],
       "passwords": "firstboot",
       "desktopHome": "user@plain-desktop"
     }
@@ -163,11 +170,12 @@ func TestParseAcceptsAnUnencryptedHost(t *testing.T) {
 
 func TestValidateRejectsBadMountPoints(t *testing.T) {
 	h := &Host{
-		DiskoConfig:    "d.nix",
-		HardwareConfig: "h.nix",
-		MountPoints:    []string{"/mnt", "/mnt/../etc", "/home", "/mnt/a b"},
-		Passwords:      "firstboot",
-		DesktopHome:    "user@tower-desktop",
+		DiskoConfig:     "d.nix",
+		HardwareConfig:  "h.nix",
+		MountPoints:     []string{"/mnt", "/mnt/../etc", "/home", "/mnt/a b"},
+		PartitionLabels: []string{"sunflake-tower-esp"},
+		Passwords:       "firstboot",
+		DesktopHome:     "user@tower-desktop",
 	}
 	want := []string{
 		`host "tower": mountPoints "/home": must be a path under /mnt`,

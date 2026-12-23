@@ -277,14 +277,14 @@ func preflight(ctx context.Context, a answers.Answers, table *hosts.Table, p Pat
 		return reasons
 	}
 	if !plainDevice(a.Disk) {
-		return append(reasons, CheckDisk(a, DiskProbe{}, false, false)...)
+		return append(reasons, CheckDisk(a, host, DiskProbe{}, false, false)...)
 	}
 	probe, err := opts.Inspect(ctx, a.Disk)
 	if err != nil {
 		return append(reasons, fmt.Sprintf("checking disk %s: %v", a.Disk, err))
 	}
 	dev, sysBlock := wholeDisk(a.Disk)
-	return append(reasons, CheckDisk(a, probe, dev, sysBlock)...)
+	return append(reasons, CheckDisk(a, host, probe, dev, sysBlock)...)
 }
 
 // refuse prints the reasons and returns the exit-2 error.
