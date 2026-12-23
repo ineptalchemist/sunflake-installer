@@ -18,12 +18,14 @@ func table() *hosts.Table {
 				HardwareConfig: "modules/hosts/tower/_hardware-configuration.nix",
 				LuksDevices:    []string{"cryptroot", "vault"},
 				Passwords:      "firstboot",
+				DesktopHome:    "user@tower-desktop",
 			},
 			"locked": {
 				DiskoConfig:    "d.nix",
 				HardwareConfig: "h.nix",
 				LuksDevices:    []string{"cryptroot"},
 				Passwords:      "sops",
+				DesktopHome:    "user@locked-desktop",
 			},
 		},
 	}

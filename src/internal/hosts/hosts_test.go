@@ -14,7 +14,8 @@ const good = `{
       "generateHardwareConfig": true,
       "luksDevices": ["cryptroot", "vault"],
       "mountPoints": ["/mnt", "/mnt/boot", "/mnt/data", "/mnt/home", "/mnt/nix", "/mnt/srv"],
-      "passwords": "firstboot"
+      "passwords": "firstboot",
+      "desktopHome": "user@tower-desktop"
     }
   }
 }`
@@ -31,7 +32,7 @@ func TestParseAcceptsTheGeneratedTable(t *testing.T) {
 	if !ok {
 		t.Fatal("tower missing")
 	}
-	if !h.GenerateHardwareConfig || len(h.LuksDevices) != 2 || len(h.MountPoints) != 6 || h.Passwords != PasswordsFirstboot {
+	if !h.GenerateHardwareConfig || len(h.LuksDevices) != 2 || len(h.MountPoints) != 6 || h.Passwords != PasswordsFirstboot || h.DesktopHome != "user@tower-desktop" {
 		t.Errorf("tower decoded as %+v", h)
 	}
 	if err := h.Installable(); err != nil {
@@ -57,6 +58,7 @@ func TestValidateRejectsBrokenTables(t *testing.T) {
 			name:  "no private inputs",
 			table: Table{Hosts: map[string]*Host{"tower": {}}},
 			want: []string{
+				`host "tower": desktopHome "": must be a Home Manager configuration name`,
 				`host "tower": diskoConfig "": must be a .nix path relative to the flake root`,
 				`host "tower": hardwareConfig "": must be a .nix path relative to the flake root`,
 				`host "tower": passwords: empty`,
@@ -84,9 +86,11 @@ func TestValidateRejectsBrokenTables(t *testing.T) {
 					HardwareConfig: "hosts/../../etc/x.nix",
 					LuksDevices:    []string{"a/b", "vault", "vault"},
 					Passwords:      "",
+					DesktopHome:    "user@bad name",
 				}},
 			},
 			want: []string{
+				`host "tower": desktopHome "user@bad name": must be a Home Manager configuration name`,
 				`host "tower": diskoConfig "/etc/passwd": must be a .nix path relative to the flake root`,
 				`host "tower": hardwareConfig "hosts/../../etc/x.nix": must be a .nix path relative to the flake root`,
 				`host "tower": luksDevices "a/b": use letters, digits, '-' and '_'`,
@@ -101,6 +105,7 @@ func TestValidateRejectsBrokenTables(t *testing.T) {
 				Hosts:         map[string]*Host{"tower": {LuksDevices: nil}},
 			},
 			want: []string{
+				`host "tower": desktopHome "": must be a Home Manager configuration name`,
 				`host "tower": diskoConfig "": must be a .nix path relative to the flake root`,
 				`host "tower": hardwareConfig "": must be a .nix path relative to the flake root`,
 				`host "tower": passwords: empty`,
@@ -127,7 +132,8 @@ func TestParseAcceptsAnUnencryptedHost(t *testing.T) {
       "generateHardwareConfig": true,
       "luksDevices": [],
       "mountPoints": ["/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/srv"],
-      "passwords": "firstboot"
+      "passwords": "firstboot",
+      "desktopHome": "user@plain-desktop"
     }
   }
 }`
@@ -161,6 +167,7 @@ func TestValidateRejectsBadMountPoints(t *testing.T) {
 		HardwareConfig: "h.nix",
 		MountPoints:    []string{"/mnt", "/mnt/../etc", "/home", "/mnt/a b"},
 		Passwords:      "firstboot",
+		DesktopHome:    "user@tower-desktop",
 	}
 	want := []string{
 		`host "tower": mountPoints "/home": must be a path under /mnt`,

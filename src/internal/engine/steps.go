@@ -12,7 +12,7 @@ import (
 	"sunflake/installer/internal/hosts"
 )
 
-// The nine steps after the pre-flight, in order. The names are what the log
+// The ten steps after the pre-flight, in order. The names are what the log
 // and the dry-run show.
 const (
 	stepNetwork     = "Network"
@@ -23,6 +23,7 @@ const (
 	stepInstall     = "Install"
 	stepPasswords   = "Passwords"
 	stepRepository  = "Repository"
+	stepHome        = "Home environment"
 	stepVerify      = "Verify"
 )
 
@@ -244,10 +245,68 @@ func Plan(a answers.Answers, host *hosts.Host, table *hosts.Table, p Paths) []St
 		command("chown", "-R", "1001:100", p.RepoTarget),
 	}})
 
-	// 9. Verify, then leave the receipt.
+	// 9. Home environment: build the base desktop Home Manager generation into
+	// the target store, so the first boot needs no network or rebuild. The
+	// host table names the profile (`user@<host>-desktop`); the full app/agent
+	// suite (`user@<host>`) is deliberately left for a later `rebuild home`,
+	// because building that much uncached external software inside the
+	// installer is heavy and slow. The generation's closure is in the same
+	// store nixos-install just built; --out-link creates a GC root in the
+	// target so a GC cannot remove it before the first-boot activation runs.
+	homeRef := p.FlakeDir + `#homeConfigurations."` + host.DesktopHome + `".activationPackage`
+	homeBuild := []string{
+		"nix", "build",
+		"--store", p.Target,
+		"--extra-substituters", "auto?trusted=1",
+		// The desktop closure still pulls the external Quickshell/Caelestia
+		// stack and the nixpkgs desktop packages. Four parallel HTTP downloads
+		// kept Nix's resident memory around 1.1 GiB here, while the default 25
+		// OOM'd during the larger home build in the 8 GiB installer VM.
+		"--option", "http-connections", "4",
+		"--no-write-lock-file",
+		"--out-link", p.Target + "/nix/var/nix/gcroots/sunflake-home-activation",
+		"--print-out-paths",
+		homeRef,
+	}
+	for _, name := range table.PrivateInputs {
+		homeBuild = append(homeBuild, "--override-input", name, "path:"+p.IsoRepos+"/"+name)
+	}
+	var homeGeneration string
+	steps = append(steps, Step{Name: stepHome, actions: []action{
+		{
+			argv:    homeBuild,
+			capture: &homeGeneration,
+			hint:    "building the Home Manager generation",
+			desc:    "build " + homeRef + " into the target store",
+		},
+		{desc: fmt.Sprintf("stage %s with the generation path", p.HomeMarker), run: func(_ context.Context, e *env) error {
+			generation := strings.TrimSpace(homeGeneration)
+			if !strings.HasPrefix(generation, "/nix/store/") || !strings.HasSuffix(generation, "-home-manager-generation") {
+				return fmt.Errorf("nix build returned unexpected home generation path %q", generation)
+			}
+			activate := e.paths.Target + generation + "/activate"
+			info, err := os.Stat(activate)
+			if err != nil {
+				return fmt.Errorf("the Home Manager generation %s is missing from the target store: %w", generation, err)
+			}
+			if info.Mode().Perm()&0o111 == 0 {
+				return fmt.Errorf("%s is not executable", activate)
+			}
+			if err := writeFile(e.paths.HomeMarker, generation+"\n", 0o600, 0o700); err != nil {
+				return err
+			}
+			_ = os.Chmod(e.paths.PasswordsDir, 0o700)
+			if err := chownRoot(e.paths.PasswordsDir); err != nil {
+				return err
+			}
+			return chownRoot(e.paths.HomeMarker)
+		}},
+	}})
+
+	// 10. Verify, then leave the receipt.
 	steps = append(steps, Step{Name: stepVerify, actions: []action{
 		{run: func(_ context.Context, e *env) error {
-			for _, path := range []string{e.paths.PasswordsFile, e.paths.RepoTarget} {
+			for _, path := range []string{e.paths.PasswordsFile, e.paths.HomeMarker, e.paths.RepoTarget} {
 				if _, err := os.Stat(path); err != nil {
 					return fmt.Errorf("%s is missing after the install", path)
 				}
@@ -314,8 +373,7 @@ func Receipt(hostName string, host *hosts.Host) string {
 		steps = append(steps, bootPromptLine(boot))
 	}
 	steps = append(steps,
-		"Log in as `user` with the user password you chose, or as `root`\n     with the root password. The first boot applies them.",
-		"Then run `rebuild home`.")
+		"Log in as `user` with the user password you chose, or as `root`\n     with the root password. The first boot applies them and activates the\n     prebuilt desktop Home Manager environment before the display manager,\n     so Hyprland + Caelestia and its everyday utilities are ready at the\n     first login.")
 	for i, step := range steps {
 		lines = append(lines, fmt.Sprintf("  %d. %s", i+1, step))
 	}
@@ -328,7 +386,11 @@ func Receipt(hostName string, host *hosts.Host) string {
 			"  sudo umount /data && sudo systemctl stop systemd-cryptsetup@"+vaultDevice+".service",
 		)
 	}
-	lines = append(lines, "", "The repository is in ~/Projects/sunflake for `user`.")
+	lines = append(lines,
+		"",
+		"The repository is in ~/Projects/sunflake for `user`; run `rebuild home`\nwhen you want the optional app and agent suite (browser, editors,\nLibreOffice, Hermes, Albedo, Bonsai, Cognee) or later desktop updates.",
+		"If the home environment fails to activate, SDDM stays stopped and the error is in /var/lib/sunflake/home-activation.log and `journalctl -u sunflake-firstboot-home`.",
+	)
 	return strings.Join(lines, "\n")
 }
 

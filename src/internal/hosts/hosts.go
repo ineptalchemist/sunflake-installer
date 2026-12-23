@@ -46,12 +46,18 @@ type Host struct {
 	// Passwords selects how accounts get a password. Only
 	// PasswordsFirstboot is implemented.
 	Passwords string `json:"passwords"`
+	// DesktopHome is the base desktop homeConfiguration the installer
+	// prebuilds into the target store for first-boot activation. It is named
+	// by the host table rather than derived from the host name, so the full
+	// `user@<host>` profile stays separate for a later `rebuild home`.
+	DesktopHome string `json:"desktopHome"`
 }
 
 var (
-	safeName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	safeDevice = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
-	safePath   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+	safeName       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	safeDevice     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+	safePath       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+	safeHomeConfig = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@._-]*$`)
 )
 
 // SafeRelativePath reports whether p can be joined to a flake root without
@@ -151,6 +157,9 @@ func (h *Host) validate() []string {
 	}
 	if h.Passwords == "" {
 		errs = append(errs, "passwords: empty")
+	}
+	if !safeHomeConfig.MatchString(h.DesktopHome) {
+		errs = append(errs, fmt.Sprintf("desktopHome %q: must be a Home Manager configuration name", h.DesktopHome))
 	}
 	return errs
 }

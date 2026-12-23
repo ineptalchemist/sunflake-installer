@@ -166,12 +166,13 @@ let
   # what the LUKS lane types first.
   cryptrootPass = "cryptroot-unlock-a1";
   vaultPass = "vault-unlock-b2";
+  rootPass = "root-login-c3";
   userPass = "user-login-d4";
   wrongCryptrootPass = "cryptroot-wrong-zz9";
   secrets = [
     cryptrootPass
     vaultPass
-    "root-login-c3"
+    rootPass
     userPass
     wrongCryptrootPass
   ];
@@ -218,7 +219,11 @@ let
 
 
     def start_command(
-        memory: int, cdrom: bool, name: str, iso: str = "${isoPath}"
+        memory: int,
+        cdrom: bool,
+        name: str,
+        iso: str = "${isoPath}",
+        network: bool = True,
     ) -> str:
         raw = os.path.join(WORK, f"serial-{name}.raw")
         args = [
@@ -227,8 +232,15 @@ let
             "${qemu}",
             "-m", str(memory),
             "-smp", "4",
-            "-netdev", "user,id=net0",
-            "-device", "virtio-net-pci,netdev=net0",
+        ]
+        if network:
+            args += [
+                "-netdev", "user,id=net0",
+                "-device", "virtio-net-pci,netdev=net0",
+            ]
+        else:
+            args += ["-nic", "none"]
+        args += [
             # OVMF: read-only code, writable variables. nixos-install adds a
             # Boot#### entry, and the second boot finds the disk through it.
             "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=${pkgs.OVMF.firmware}",
@@ -372,15 +384,21 @@ let
         import base64
 
         start = len(m.get_console_log())
-        script = cmd + "\necho \"RC=$?\" > /tmp/sunflake-test.rc\n"
+        # Per-UID scratch names: the same shell session is used as `user` and
+        # then as `root`, and protected_regular stops root overwriting files
+        # owned by user in sticky /tmp.
+        tmp = "/tmp/sunflake-test-$(id -u)"
+        script = cmd + f'\necho "RC=$?" > {tmp}.rc\n'
         encoded = base64.b64encode(script.encode()).decode()
         lines = (
             ['echo __B""EGIN__']
-            + ['printf %s ' + encoded[i:i + 76] + ' ' + ('>' if i == 0 else '>>') + ' /tmp/sunflake-test.b64' for i in range(0, len(encoded), 76)]
+            + ['printf %s ' + encoded[i:i + 76] + ' ' + ('>' if i == 0 else '>>') + f' {tmp}.b64' for i in range(0, len(encoded), 76)]
             + [
-                "base64 -d /tmp/sunflake-test.b64 > /tmp/sunflake-test.sh",
-                "bash /tmp/sunflake-test.sh </dev/null > /tmp/sunflake-test.out 2>&1",
-                'cat /tmp/sunflake-test.rc /tmp/sunflake-test.out; echo; echo __E""ND__',
+                f"base64 -d {tmp}.b64 > {tmp}.sh",
+                f"bash {tmp}.sh </dev/null > {tmp}.out 2>&1",
+                # `command cat` bypasses user aliases: the Home Manager shell
+                # config aliases `cat` to `bat`, whose boxed output is not raw.
+                f'command cat {tmp}.rc {tmp}.out; echo; echo __E""ND__',
             ]
         )
         for line in lines:
@@ -429,7 +447,12 @@ let
         pos = wait_raw(m, r"Password: ", pos, 120)
         start = len(m.get_console_log())
         m.send_console(password + "\n")
-        wait_raw(m, r"user@tower-amd(?:-plain)? ~", pos, 120)
+        # The shell prompt is not a fixed string: when the staged base desktop
+        # Home Manager profile is active, Starship replaces fish's default
+        # prompt (showing just `~` for the home directory). Wait for fish's
+        # welcome banner or the unprefixed prompt; tty input queues while the
+        # shell finishes its startup files.
+        wait_raw(m, r"Welcome to fish|user@tower-amd(?:-plain)? ~", pos, 120)
         m.send_console('echo __LO""GIN__$(id -un)\n')
         wait_log(
             m,
@@ -648,11 +671,29 @@ let
         out, rc = sh(machine, "cryptsetup status cryptroot")
         assert rc == 0 and "type:    LUKS2" in out, f"cryptroot is not an open LUKS2 device:\n{out}"
 
+    with subtest("the target store holds the prebuilt Home Manager generation"):
+        out, rc = sh(machine, "cat /mnt/var/lib/sunflake/home-activation")
+        assert rc == 0, f"the home activation marker is missing:\n{out}"
+        homeGen = out.strip()
+        assert homeGen.startswith("/nix/store/") and homeGen.endswith("-home-manager-generation"), (
+            f"unexpected home generation path in the marker: {homeGen!r}"
+        )
+        out, rc = sh(machine, f"test -x '/mnt{homeGen}/activate' && echo staged")
+        assert rc == 0 and "staged" in out, f"the generation's activate script is not in the target store:\n{out}"
+        out, rc = sh(machine, "test -L /mnt/nix/var/nix/gcroots/sunflake-home-activation && readlink /mnt/nix/var/nix/gcroots/sunflake-home-activation")
+        assert rc == 0 and out.strip() == homeGen, (
+            f"the target store's GC root does not point at {homeGen!r}:\n{out}"
+        )
+        out, rc = sh(machine, "stat -c %a /mnt/var/lib/sunflake/home-activation")
+        assert rc == 0 and out.strip() == "600", f"the home activation marker is not 0600:\n{out}"
+
     append_serial_console(machine)
     machine.send_console("poweroff\n")
     machine.wait_for_shutdown()
 
-    target = create_machine(start_command(memory=MEMORY, cdrom=False, name="target"), name="target")
+    target = create_machine(
+        start_command(memory=MEMORY, cdrom=False, name="target", network=False), name="target"
+    )
     target.start()
 
     with subtest("first boot: a wrong cryptroot passphrase is refused, then the right one boots"):
@@ -673,6 +714,44 @@ let
         assert "closed" in out, f"the vault is open after boot:\n{out}"
         out, rc = sh(target, "test ! -e /var/lib/sunflake/initial-passwords")
         assert rc == 0, "the first-boot service left the password hashes behind"
+
+    with subtest("first boot activated the staged home environment offline"):
+        out, rc = sh(target, "systemctl is-active sunflake-firstboot-home.service")
+        assert rc == 0 and out.strip() == "active", f"first-boot home service is not active:\n{out}"
+        out, rc = sh(target, "test ! -e /var/lib/sunflake/home-activation")
+        assert rc == 0, "the first-boot home activation left its marker behind"
+        out, rc = sh(target, "readlink -f ~/.local/state/nix/profiles/home-manager")
+        assert rc == 0 and out.strip() == homeGen, (
+            f"the home-manager profile points at {out.strip()!r}, want {homeGen!r}"
+        )
+        out, rc = sh(target, "readlink -f ~/.local/state/home-manager/gcroots/current-home")
+        assert rc == 0 and out.strip() == homeGen, (
+            f"the home-manager current-home GC root points at {out.strip()!r}, want {homeGen!r}"
+        )
+        out, rc = sh(
+            target,
+            "test -L ~/.config/hypr/hyprland.lua && test -L ~/.config/caelestia/shell.json && "
+            "test -L ~/.config/systemd/user/caelestia.service && "
+            "test -L ~/.config/environment.d/10-home-manager.conf && "
+            "test -L ~/.local/share/applications/org.quickshell.desktop && echo linked",
+        )
+        assert rc == 0 and "linked" in out, f"the home files were not linked:\n{out}"
+        out, rc = sh(target, "stat -c %U:%G ~/.local/state/nix/profiles")
+        assert rc == 0 and out.strip() == "user:users", (
+            f"the home profiles directory is not owned by user:users:\n{out}"
+        )
+        # The installer stages the base desktop profile, not the full app and
+        # agent suite. The desktop commands are on the profile PATH; full-only
+        # ones are absent until `rebuild home` switches to user@<host>.
+        profile_bin = "~/.nix-profile/bin"
+        out, rc = sh(
+            target,
+            f"test -x {profile_bin}/caelestia && test -x {profile_bin}/ghostty && "
+            f"test ! -e {profile_bin}/hermes && test ! -e {profile_bin}/zen-beta && echo base-desktop",
+        )
+        assert rc == 0 and "base-desktop" in out, (
+            f"the staged profile is not the base desktop profile:\n{out}"
+        )
 
     # The documented sequence (sunflake modules/system/storage):
     #   sudo systemctl start systemd-cryptsetup@vault.service && sudo mount /data
@@ -757,7 +836,10 @@ let
     with subtest("second boot: the same single prompt and the same vault behavior"):
         target.send_monitor_command("system_powerdown")
         target.wait_for_shutdown()
-        second = create_machine(start_command(memory=MEMORY, cdrom=False, name="target2"), name="target2")
+        second = create_machine(
+            start_command(memory=MEMORY, cdrom=False, name="target2", network=False),
+            name="target2",
+        )
         second.start()
         unlock_cryptroot(second, WRONG_CRYPTROOT, CRYPTROOT)
         transcript = console_text(second)
@@ -765,14 +847,72 @@ let
         login_prompt(second, "user", USER_PASS)
         out, rc = sh(second, "findmnt -n /data || echo absent")
         assert "absent" in out, f"/data is mounted on the second boot:\n{out}"
+        out, rc = sh(second, "systemctl is-active sunflake-firstboot-home.service")
+        assert rc == 0 and out.strip() == "active", f"the home service is not a successful no-op on the second boot:\n{out}"
+        out, rc = sh(second, "test ! -e /var/lib/sunflake/home-activation")
+        assert rc == 0, "the second boot did not leave the marker removed"
+        out, rc = sh(second, "readlink -f ~/.local/state/nix/profiles/home-manager")
+        assert rc == 0 and out.strip() == homeGen, (
+            f"the second boot changed the home profile to {out.strip()!r}"
+        )
+
+        # Stage a broken marker as root for the next boot, to prove a failed
+        # first-boot activation is surfaced and does not fall through to SDDM.
+        pos = raw_pos(second)
+        second.send_console("exit\n")
+        pos = wait_raw(second, r"login: ", pos, 120)
+        second.send_console("root\n")
+        pos = wait_raw(second, r"Password: ", pos, 120)
+        second.send_console(ROOT_PASS + "\n")
+        wait_raw(second, r"root@tower-amd(?:-plain)? ~", pos, 120)
+        out, rc = sh(
+            second,
+            "printf '%s\\n' /nix/store/missing-home-manager-generation "
+            "> /var/lib/sunflake/home-activation && id -un",
+        )
+        assert rc == 0 and out.strip() == "root", f"could not stage the failure marker as root:\n{out}"
         second.send_monitor_command("system_powerdown")
         second.wait_for_shutdown()
+
+    third = create_machine(
+        start_command(memory=MEMORY, cdrom=False, name="target3", network=False),
+        name="target3",
+    )
+    third.start()
+    unlock(third, [("cryptroot", CRYPTROOT)])
+    with subtest("a failed home activation is surfaced and blocks the display manager"):
+        wait_raw(third, r"first-boot home activation failed", 0, 300)
+        login_prompt(third, "user", USER_PASS)
+        out, rc = sh(third, "systemctl is-failed sunflake-firstboot-home.service")
+        assert rc == 0 and "failed" in out, f"the home service did not fail on the broken marker:\n{out}"
+        out, rc = sh(third, "systemctl show -p ActiveState --value display-manager.service")
+        assert out.strip() not in ("active", "activating", "reloading"), (
+            f"display-manager started despite the failed home activation:\n{out}"
+        )
+        # /var/lib/sunflake is 0700 root, so inspect the kept marker and log as
+        # root after confirming the user session and systemd state above.
+        pos = raw_pos(third)
+        third.send_console("exit\n")
+        pos = wait_raw(third, r"login: ", pos, 120)
+        third.send_console("root\n")
+        pos = wait_raw(third, r"Password: ", pos, 120)
+        third.send_console(ROOT_PASS + "\n")
+        wait_raw(third, r"root@tower-amd(?:-plain)? ~", pos, 120)
+        out, rc = sh(
+            third,
+            "test -e /var/lib/sunflake/home-activation && "
+            "test -s /var/lib/sunflake/home-activation.log && "
+            "grep -q 'no activate script' /var/lib/sunflake/home-activation.log && echo kept",
+        )
+        assert rc == 0 and "kept" in out, f"the failure did not keep the marker and log:\n{out}"
+    third.send_monitor_command("system_powerdown")
+    third.wait_for_shutdown()
 
     with subtest("no secret was ever printed"):
         # The whole serial transcript of every boot in this run, the install
         # log included (it is on the serial console too).
-        logs = "".join(m.get_console_log() for m in (machine, target, second))
-        logs += "".join(raw_text(m) for m in (machine, target, second))
+        logs = "".join(m.get_console_log() for m in (machine, target, second, third))
+        logs += "".join(raw_text(m) for m in (machine, target, second, third))
         leaked = [s for s in SECRETS if s in logs]
         assert leaked == [], f"a secret appeared in the serial log: {leaked}"
 
@@ -808,6 +948,7 @@ let
           LUKS_ANSWERS = ${builtins.toJSON answers}
           CRYPTROOT = ${builtins.toJSON cryptrootPass}
           VAULT = ${builtins.toJSON vaultPass}
+          ROOT_PASS = ${builtins.toJSON rootPass}
           USER_PASS = ${builtins.toJSON userPass}
           WRONG_CRYPTROOT = ${builtins.toJSON wrongCryptrootPass}
           SECRETS = ${builtins.toJSON secrets}
@@ -848,6 +989,9 @@ in
             assert rc == 0, f"--dry-run exited {rc}:\n{out}"
             assert "disko" in out, f"the plan does not mention disko:\n{out}"
             assert "nixos-install" in out, f"the plan does not mention nixos-install:\n{out}"
+            assert 'homeConfigurations."user@tower-amd-desktop".activationPackage' in out, (
+                f"the plan does not build the base desktop Home Manager generation:\n{out}"
+            )
             leaked = [s for s in SECRETS if s in out]
             assert leaked == [], f"--dry-run printed secrets: {leaked}"
 
@@ -856,6 +1000,9 @@ in
             out, rc = sh(machine, "sunflake-install run --answers /tmp/answers-plain.json --dry-run")
             assert rc == 0, f"plain --dry-run exited {rc}:\n{out}"
             assert "mountpoint -q /mnt/srv" in out, f"the plain plan is missing /mnt/srv:\n{out}"
+            assert 'homeConfigurations."user@tower-amd-plain-desktop".activationPackage' in out, (
+                f"the plain plan does not build its base desktop Home Manager generation:\n{out}"
+            )
             for bad in ("cryptroot", "vault", "/mnt/data", "/run/sunflake/luks-"):
                 assert bad not in out, f"the plain plan mentions {bad!r}:\n{out}"
 
@@ -939,12 +1086,23 @@ in
             assert rc == 0, "the hardware config on the installed system is still the placeholder"
             out, rc = sh(machine, "test ! -e /mnt/data")
             assert rc == 0, "the unencrypted target has a /data mount point"
+            out, rc = sh(machine, "cat /mnt/var/lib/sunflake/home-activation")
+            assert rc == 0, "the home activation marker is missing from /mnt"
+            plainHomeGen = out.strip()
+            assert plainHomeGen.startswith("/nix/store/") and plainHomeGen.endswith("-home-manager-generation"), (
+                f"unexpected home generation path: {plainHomeGen!r}"
+            )
+            out, rc = sh(machine, f"test -x '/mnt{plainHomeGen}/activate' && echo staged")
+            assert rc == 0 and "staged" in out, "the home generation is not in the target store"
 
         append_serial_console(machine)
         machine.send_console("poweroff\n")
         machine.wait_for_shutdown()
 
-        target = create_machine(start_command(memory=MEMORY, cdrom=False, name="target"), name="target")
+        target = create_machine(
+            start_command(memory=MEMORY, cdrom=False, name="target", network=False),
+            name="target",
+        )
         target.start()
 
         with subtest("the installed disk boots without a LUKS prompt"):
@@ -959,6 +1117,29 @@ in
             assert rc == 0 and out.strip() == "tower-amd-plain", f"hostname printed {out!r}"
             out, rc = sh(target, "test ! -e /var/lib/sunflake/initial-passwords")
             assert rc == 0, "the first-boot service left the password hashes behind"
+            out, rc = sh(target, "systemctl is-active sunflake-firstboot-home.service")
+            assert rc == 0 and out.strip() == "active", f"first-boot home service is not active:\n{out}"
+            out, rc = sh(target, "test ! -e /var/lib/sunflake/home-activation")
+            assert rc == 0, "the first-boot home activation left its marker behind"
+            out, rc = sh(target, "readlink -f ~/.local/state/nix/profiles/home-manager")
+            assert rc == 0 and out.strip() == plainHomeGen, (
+                f"the home-manager profile points at {out.strip()!r}, want {plainHomeGen!r}"
+            )
+            out, rc = sh(
+                target,
+                "test -L ~/.config/hypr/hyprland.lua && test -L ~/.config/caelestia/shell.json && "
+                "test -L ~/.config/systemd/user/caelestia.service && echo linked",
+            )
+            assert rc == 0 and "linked" in out, f"the home files were not linked:\n{out}"
+            profile_bin = "~/.nix-profile/bin"
+            out, rc = sh(
+                target,
+                f"test -x {profile_bin}/caelestia && test -x {profile_bin}/ghostty && "
+                f"test ! -e {profile_bin}/hermes && test ! -e {profile_bin}/zen-beta && echo base-desktop",
+            )
+            assert rc == 0 and "base-desktop" in out, (
+                f"the staged profile is not the base desktop profile:\n{out}"
+            )
 
         with subtest("tty2 is a console login"):
             target.send_key("ctrl-alt-f2")

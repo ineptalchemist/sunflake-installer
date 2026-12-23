@@ -6,8 +6,13 @@ a minimal NixOS live ISO carrying the sunflake tree, the rig sources and
 prompt-free engine (`sunflake-install run --answers …`).
 
 The install is a normal `nixos-install --flake`, built from the sources on the
-stick, so it needs a network. The design is
-`plan/sunflake-installer-v4-plan.md`, building on
+stick, so it needs a network. It also builds the host's base desktop Home
+Manager generation (`homeConfigurations."user@<host>-desktop"`) into the target
+store and stages it for the first-boot `sunflake-firstboot-home` service, so
+the first login gets Hyprland + Caelestia and its everyday utilities with no
+network or `rebuild home`. The full profile (`user@<host>`), with the browser,
+editors, office/media apps and agent stack, stays for a later `rebuild home`.
+The design is `plan/sunflake-installer-v4-plan.md`, building on
 `plan/sunflake-installer-v3-plan.md`.
 
 ## Build
@@ -55,15 +60,20 @@ Everything host-side comes through one data contract:
 ```nix
 inputs.sunflake.installer = {
   hosts;   # the installable-host table: diskoConfig, hardwareConfig,
-           # generateHardwareConfig, luksDevices, passwords, mountPoints
+           # generateHardwareConfig, luksDevices, passwords, desktopHome,
+           # mountPoints
   repos;   # [{ name; source; }] — the rig sources, one per locked input
 };
 ```
 
-The hosts JSON the engine reads is built from those two:
+`desktopHome` explicitly names the base desktop home configuration the
+installer prebuilds (`user@<host>-desktop`), separate from the full
+`user@<host>` profile. The hosts JSON the engine reads is built from those two:
 `{"privateInputs":[names...],"hosts":{...}}`. Its schema is fixed — the Go
 code in `src/internal/hosts/` reads and validates it, and
-`nix/checks/host-contract.nix` guards the wrapper and the table against it.
+`nix/checks/host-contract.nix` guards the wrapper and the table against it,
+including each host's `homeConfigurations."user@<host>-desktop"` and the
+`sunflake-firstboot-home` service that activates the prebuilt generation.
 The disko and hardware files stay in sunflake; they are read from the locked
 tree (`${inputs.sunflake}/${host.diskoConfig}`), never from a sibling checkout.
 

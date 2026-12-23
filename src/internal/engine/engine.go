@@ -1,7 +1,7 @@
 // Package engine installs sunflake from an answers file, with no prompts.
 //
 // The engine is the whole non-interactive half of sunflake-install: a
-// pre-flight that refuses (exit 2) before anything is written, then nine
+// pre-flight that refuses (exit 2) before anything is written, then ten
 // steps that run the runbook's commands. Every line it prints and every
 // child's output goes to /run/sunflake/install.log and to the terminal.
 // Secrets (LUKS passphrases, account passwords) are only ever written to
@@ -44,9 +44,13 @@ type Paths struct {
 	Target        string
 	PasswordsFile string
 	PasswordsDir  string
-	RepoTarget    string // the repository copied for `user`
-	ProfilesLink  string // /mnt/nix/var/nix/profiles/system
-	AnswersFile   string // where the TUI leaves the answers for the engine
+	// HomeMarker holds the target store path of the prebuilt base desktop
+	// Home Manager generation; the first-boot service activates it and
+	// removes it.
+	HomeMarker   string
+	RepoTarget   string // the repository copied for `user`
+	ProfilesLink string // /mnt/nix/var/nix/profiles/system
+	AnswersFile  string // where the TUI leaves the answers for the engine
 }
 
 // DefaultPaths is what the installer ISO uses.
@@ -69,6 +73,7 @@ func DefaultPaths() Paths {
 		Target:         "/mnt",
 		PasswordsFile:  "/mnt/var/lib/sunflake/initial-passwords",
 		PasswordsDir:   "/mnt/var/lib/sunflake",
+		HomeMarker:     "/mnt/var/lib/sunflake/home-activation",
 		RepoTarget:     "/mnt/home/user/Projects/sunflake",
 		ProfilesLink:   "/mnt/nix/var/nix/profiles/system",
 		AnswersFile:    state + "/answers.json",

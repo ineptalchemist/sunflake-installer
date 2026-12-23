@@ -97,12 +97,14 @@ func newTestModelWith(t *testing.T) (model, *fakeExec, *fakeEngine) {
 			HardwareConfig: "h.nix",
 			LuksDevices:    []string{"cryptroot", "vault"},
 			Passwords:      "firstboot",
+			DesktopHome:    "user@tower-desktop",
 		},
 		"ancient": {
 			DiskoConfig:    "d.nix",
 			HardwareConfig: "h.nix",
 			LuksDevices:    []string{"cryptroot"},
 			Passwords:      "sops",
+			DesktopHome:    "user@ancient-desktop",
 		},
 	}}
 	fake := &fakeExec{hold: true}
@@ -467,6 +469,7 @@ func TestUnencryptedHostSkipsPassphrases(t *testing.T) {
 			DiskoConfig:    "d.nix",
 			HardwareConfig: "h.nix",
 			Passwords:      "firstboot",
+			DesktopHome:    "user@plain-desktop",
 		},
 	}}
 	m = drive(m, keys("down", "down", "enter")...) // Continue -> host screen
@@ -521,7 +524,7 @@ func TestUnencryptedHostSkipsPassphrases(t *testing.T) {
 	if m.phase != phaseResult {
 		t.Fatalf("engineDone: phase %d", m.phase)
 	}
-	if view := m.View(); strings.Contains(view, "LUKS passphrases") || !strings.Contains(view, "rebuild home") {
+	if view := m.View(); strings.Contains(view, "LUKS passphrases") || !strings.Contains(view, "prebuilt desktop") || !strings.Contains(view, "optional app and agent suite") || !strings.Contains(view, "rebuild home") {
 		t.Errorf("result screen for an unencrypted host:\n%s", view)
 	}
 }
@@ -704,7 +707,7 @@ func TestReviewRunAndResult(t *testing.T) {
 	}
 	view = m.View()
 	// The box wraps long lines, so assert fragments that survive the wrap.
-	for _, want := range []string{"The install finished", "Reboot", "Return to shell", "LUKS passphrase of `cryptroot`", "is not unlocked at boot", "rebuild home"} {
+	for _, want := range []string{"The install finished", "Reboot", "Return to shell", "LUKS passphrase of `cryptroot`", "is not unlocked at boot", "prebuilt desktop", "optional app and agent suite", "rebuild home"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the result screen is missing %q:\n%s", want, view)
 		}

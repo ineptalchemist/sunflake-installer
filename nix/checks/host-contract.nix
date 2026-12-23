@@ -6,9 +6,12 @@
 # the installer has started — the v1 installer failed exactly this way, at the
 # partitioning step. This check imports the wrapper the same way disko does,
 # for every host the installer offers, and fails the build if its shape is
-# wrong. It also pins the two facts the engine relies on and cannot check
-# before a wipe: that `luksDevices` names exactly the LUKS devices in the
-# layout, and that the host imports the first-boot password service.
+# wrong. It also pins the facts the engine relies on and cannot check before a
+# wipe: that `luksDevices` names exactly the LUKS devices in the layout, that
+# the host imports both first-boot services (passwords and the prebuilt home
+# activation), and that its explicitly named `desktopHome` configuration
+# (`user@<host>-desktop`) exists. The full `user@<host>` profile is not staged
+# by the installer; it is left for a later `rebuild home`.
 #
 # Everything it reads comes through the one data contract with sunflake:
 # `inputs.sunflake.installer.hosts` for the host table, and the host's disko
@@ -76,6 +79,8 @@ let
       name: host:
       let
         system = inputs.sunflake.nixosConfigurations.${name}.config;
+        expectedDesktopHome = "user@${name}-desktop";
+        desktopHome = host.desktopHome or "";
       in
       problemsFor name
       ++ [
@@ -84,6 +89,16 @@ let
         ) "${name}: passwords is '${host.passwords}'; the engine only implements 'firstboot'")
         (lib.optional (!(system.systemd.services ? sunflake-firstboot-passwords))
           "${name}: does not import sunflake's nixosModules.firstboot, so a fresh install has no account password"
+        )
+        (lib.optional (
+          !(system.systemd.services ? sunflake-firstboot-home)
+        ) "${name}: does not import sunflake's firstboot home activation service (sunflake-firstboot-home)")
+        (lib.optional (desktopHome != expectedDesktopHome)
+          "${name}: desktopHome is '${desktopHome}'; the installer prebuilds the base desktop profile '${expectedDesktopHome}'"
+        )
+        (lib.optional
+          (desktopHome != "" && !(builtins.hasAttr desktopHome inputs.sunflake.homeConfigurations))
+          "${name}: has no homeConfigurations.\"${desktopHome}\" for the installer's prebuilt desktop activation"
         )
         (lib.optional (!system.users.mutableUsers)
           "${name}: users.mutableUsers is false; the first-boot password service could not apply its hashes"

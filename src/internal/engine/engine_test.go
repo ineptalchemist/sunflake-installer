@@ -26,6 +26,7 @@ func testTable() *hosts.Table {
 			LuksDevices:            []string{"cryptroot", "vault"},
 			MountPoints:            []string{"/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/srv", "/mnt/data"},
 			Passwords:              "firstboot",
+			DesktopHome:            "user@tower-desktop",
 		}},
 	}
 }
@@ -43,10 +44,13 @@ func testPaths(dir string) Paths {
 	p.Target = filepath.Join(dir, "mnt")
 	p.PasswordsDir = p.Target + "/var/lib/sunflake"
 	p.PasswordsFile = p.PasswordsDir + "/initial-passwords"
+	p.HomeMarker = p.PasswordsDir + "/home-activation"
 	p.RepoTarget = p.Target + "/home/user/Projects/sunflake"
 	p.ProfilesLink = p.Target + "/nix/var/nix/profiles/system"
 	return p
 }
+
+const testHomeGeneration = "/nix/store/test-home-manager-generation"
 
 func testAnswers() answers.Answers {
 	return answers.Answers{
@@ -320,8 +324,8 @@ func TestDryRunHasNoSecrets(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"[1/9] Network", "[2/9] Working copy", "[3/9] Secrets", "[4/9] Evaluate", "[5/9] Partition",
-		"[6/9] Install", "[7/9] Passwords", "[8/9] Repository", "[9/9] Verify",
+		"[1/10] Network", "[2/10] Working copy", "[3/10] Secrets", "[4/10] Evaluate", "[5/10] Partition",
+		"[6/10] Install", "[7/10] Passwords", "[8/10] Repository", "[9/10] Home environment", "[10/10] Verify",
 		"nixos-generate-config --show-hardware-config --no-filesystems",
 		"disko --dry-run --mode destroy,format,mount --yes-wipe-all-disks " + p.DiskNix,
 		"disko --mode destroy,format,mount --yes-wipe-all-disks " + p.DiskNix,
@@ -331,6 +335,11 @@ func TestDryRunHasNoSecrets(t *testing.T) {
 		"openssl passwd -6 -stdin   # stdin: <redacted>",
 		"chown -R 1001:100 " + p.RepoTarget,
 		`write ` + p.DiskNix + `: import ` + p.WrapperPath + ` { device = "/dev/nvme0n1"; hostDisko = /iso/sunflake/modules/hosts/tower/_disko.nix; }`,
+		`nix build --store ` + p.Target + ` --extra-substituters auto?trusted=1 --option http-connections 4 --no-write-lock-file --out-link ` +
+			p.Target + `/nix/var/nix/gcroots/sunflake-home-activation --print-out-paths ` +
+			p.FlakeDir + `#homeConfigurations."user@tower-desktop".activationPackage --override-input buddybox path:` +
+			p.IsoRepos + `/buddybox --override-input ricebuddy path:` + p.IsoRepos + `/ricebuddy`,
+		"stage " + p.HomeMarker + " with the generation path",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("dry-run is missing %q:\n%s", want, out)
@@ -341,6 +350,21 @@ func TestDryRunHasNoSecrets(t *testing.T) {
 	}
 	if got := PassFile(p.StateDir, "vault"); got != p.StateDir+"/luks-vault.pass" {
 		t.Errorf("PassFile = %q", got)
+	}
+}
+
+func TestPlanUsesTheHostTablesDesktopHome(t *testing.T) {
+	table := testTable()
+	host := *table.Hosts["tower"]
+	host.DesktopHome = "user@custom-desktop-profile"
+	table.Hosts["tower"] = &host
+	p := testPaths("/x")
+	out := Render(Plan(testAnswers(), &host, table, p), NetResult{OK: true, Detail: "HTTP 200"}, true)
+	if !strings.Contains(out, `#homeConfigurations."user@custom-desktop-profile".activationPackage`) {
+		t.Errorf("the plan does not build the host table's desktopHome:\n%s", out)
+	}
+	if strings.Contains(out, `#homeConfigurations."user@tower".activationPackage`) {
+		t.Errorf("the plan derived the full user@host profile instead of using desktopHome:\n%s", out)
 	}
 }
 
@@ -359,7 +383,16 @@ func fixture(t *testing.T) (Paths, *fakeRunner) {
 		os.MkdirAll(filepath.Dir(path), 0o755)
 		os.WriteFile(path, []byte("# fixture\n"), 0o444)
 	}
-	r := &fakeRunner{outputs: map[string]string{"nixos-generate-config": "# hardware\n", "openssl": "$6$rounds=4096$salt$hash\n"}, fail: map[string]error{}}
+	r := &fakeRunner{
+		outputs: map[string]string{
+			"nixos-generate-config": "# hardware\n",
+			"openssl":               "$6$rounds=4096$salt$hash\n",
+			"nix":                   testHomeGeneration + "\n",
+		},
+		fail: map[string]error{},
+	}
+	os.MkdirAll(p.Target+testHomeGeneration, 0o755)
+	os.WriteFile(p.Target+testHomeGeneration+"/activate", []byte("#!/bin/sh\n"), 0o755)
 	return p, r
 }
 
@@ -505,6 +538,10 @@ func TestRunInstallsWithTheRunbooksCommands(t *testing.T) {
 		"chmod 0755 /mnt", "chmod 0755 /mnt/boot", "chmod 0755 /mnt/nix", "chmod 0755 /mnt/home", "chmod 0755 /mnt/srv", "chmod 0755 /mnt/data",
 		"openssl passwd -6 -stdin", "openssl passwd -6 -stdin",
 		"chown -R 1001:100 " + p.RepoTarget,
+		`nix build --store ` + p.Target + ` --extra-substituters auto?trusted=1 --option http-connections 4 --no-write-lock-file --out-link ` +
+			p.Target + `/nix/var/nix/gcroots/sunflake-home-activation --print-out-paths ` +
+			p.FlakeDir + `#homeConfigurations."user@tower-desktop".activationPackage --override-input buddybox path:` +
+			p.IsoRepos + `/buddybox --override-input ricebuddy path:` + p.IsoRepos + `/ricebuddy`,
 	}
 	if got := r.argvs(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("commands =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -543,6 +580,14 @@ func TestRunInstallsWithTheRunbooksCommands(t *testing.T) {
 	dir, _ := os.Stat(p.PasswordsDir)
 	if info.Mode().Perm() != 0o600 || dir.Mode().Perm() != 0o700 {
 		t.Errorf("password file/dir modes = %o / %o", info.Mode().Perm(), dir.Mode().Perm())
+	}
+	marker, _ := os.ReadFile(p.HomeMarker)
+	if string(marker) != testHomeGeneration+"\n" {
+		t.Errorf("home activation marker = %q", marker)
+	}
+	markerInfo, _ := os.Stat(p.HomeMarker)
+	if markerInfo == nil || markerInfo.Mode().Perm() != 0o600 {
+		t.Errorf("home activation marker mode = %v", markerInfo)
 	}
 
 	// The working copy got the generated hardware config; the medium did not.
@@ -587,7 +632,7 @@ func TestRunReportsEachStepInOrder(t *testing.T) {
 	os.MkdirAll(p.ProfilesLink, 0o755)
 	var events []Event
 	opts.Progress = func(e Event) {
-		if e.Total != 9 || e.Title == "" {
+		if e.Total != 10 || e.Title == "" {
 			t.Errorf("event %+v is missing its total or title", e)
 		}
 		events = append(events, e)
@@ -600,7 +645,7 @@ func TestRunReportsEachStepInOrder(t *testing.T) {
 		got = append(got, fmt.Sprintf("%d %s", e.Index, e.Kind))
 	}
 	var want []string
-	for i, name := range []string{stepNetwork, stepWorkingCopy, stepSecrets, stepEvaluate, stepPartition, stepInstall, stepPasswords, stepRepository, stepVerify} {
+	for i, name := range []string{stepNetwork, stepWorkingCopy, stepSecrets, stepEvaluate, stepPartition, stepInstall, stepPasswords, stepRepository, stepHome, stepVerify} {
 		if events[2*i].Title != name {
 			t.Errorf("step %d is %q, want %q", i, events[2*i].Title, name)
 		}
@@ -721,6 +766,39 @@ func TestRunVerifiesTheProfileLinkWithoutFollowingIt(t *testing.T) {
 	}
 	if _, statErr := os.Stat(p.DoneFile); statErr != nil {
 		t.Error("the run did not leave a done file")
+	}
+}
+
+func TestRunStopsWhenTheHomeBuildFails(t *testing.T) {
+	p, r := fixture(t)
+	r.fail["nix"] = fmt.Errorf("exit status 1")
+	opts := runOptions(t, p, r, false)
+	opts.Exists = func(string) bool { return true }
+	err := Run(context.Background(), opts)
+	var step *StepError
+	if !errors.As(err, &step) || step.Step != stepHome || ExitCode(err) != 1 {
+		t.Fatalf("Run = %v, want the Home environment step to fail", err)
+	}
+	if _, statErr := os.Stat(p.HomeMarker); statErr == nil {
+		t.Error("a failed home build left the activation marker")
+	}
+	if _, statErr := os.Stat(p.DoneFile); statErr == nil {
+		t.Error("a failed home build left a done file")
+	}
+}
+
+func TestRunRejectsAnUnexpectedHomeGenerationPath(t *testing.T) {
+	p, r := fixture(t)
+	r.outputs["nix"] = "/nix/store/not-a-home-manager-generation\n"
+	opts := runOptions(t, p, r, false)
+	opts.Exists = func(string) bool { return true }
+	err := Run(context.Background(), opts)
+	var step *StepError
+	if !errors.As(err, &step) || step.Step != stepHome {
+		t.Fatalf("Run = %v, want the Home environment step to reject the path", err)
+	}
+	if _, statErr := os.Stat(p.HomeMarker); statErr == nil {
+		t.Error("an invalid home generation left the activation marker")
 	}
 }
 

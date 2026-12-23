@@ -106,6 +106,10 @@ func TestReceiptSaysBootAsksForCryptrootOnly(t *testing.T) {
 		"sudo systemctl start systemd-cryptsetup@vault.service && sudo mount /data",
 		"sudo umount /data && sudo systemctl stop systemd-cryptsetup@vault.service",
 		"`user`", "`root`", "rebuild home", "~/Projects/sunflake",
+		"prebuilt desktop Home Manager environment",
+		"Hyprland + Caelestia",
+		"optional app and agent suite",
+		"home-activation.log",
 	} {
 		if !strings.Contains(r, want) {
 			t.Errorf("receipt is missing %q:\n%s", want, r)
@@ -136,7 +140,7 @@ func TestReceiptForAnUnencryptedHostSkipsThePassphraseStep(t *testing.T) {
 	h := *testTable().Hosts["tower"]
 	h.LuksDevices = nil
 	r := Receipt("tower-amd-plain", &h)
-	for _, want := range []string{"tower-amd-plain", "`user`", "`root`", "rebuild home", "~/Projects/sunflake"} {
+	for _, want := range []string{"tower-amd-plain", "`user`", "`root`", "rebuild home", "~/Projects/sunflake", "prebuilt desktop Home Manager environment", "optional app and agent suite"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("receipt is missing %q:\n%s", want, r)
 		}
