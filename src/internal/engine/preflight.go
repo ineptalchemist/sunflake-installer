@@ -22,7 +22,7 @@ const MinDiskBytes = 150 << 30
 var devicePattern = regexp.MustCompile(`^/dev/[A-Za-z0-9/._-]+$`)
 
 // MountPoints must all be mount points once disko is done.
-var MountPoints = []string{"/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/srv", "/mnt/data"}
+var MountPoints = []string{"/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/agents", "/mnt/data"}
 
 // Environment is the fixed state of the installer medium that the pre-flight
 // looks at, gathered before any rule runs so the rules stay pure.

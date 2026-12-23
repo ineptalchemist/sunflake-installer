@@ -13,7 +13,7 @@ const good = `{
       "hardwareConfig": "modules/hosts/tower/_hardware-configuration.nix",
       "generateHardwareConfig": true,
       "luksDevices": ["cryptroot", "vault"],
-      "mountPoints": ["/mnt", "/mnt/boot", "/mnt/data", "/mnt/home", "/mnt/nix", "/mnt/srv"],
+      "mountPoints": ["/mnt", "/mnt/boot", "/mnt/data", "/mnt/home", "/mnt/nix", "/mnt/agents"],
       "passwords": "firstboot",
       "desktopHome": "user@tower-desktop"
     }
@@ -131,7 +131,7 @@ func TestParseAcceptsAnUnencryptedHost(t *testing.T) {
       "hardwareConfig": "modules/hosts/plain/_hardware-configuration.nix",
       "generateHardwareConfig": true,
       "luksDevices": [],
-      "mountPoints": ["/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/srv"],
+      "mountPoints": ["/mnt", "/mnt/boot", "/mnt/nix", "/mnt/home", "/mnt/agents"],
       "passwords": "firstboot",
       "desktopHome": "user@plain-desktop"
     }

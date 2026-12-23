@@ -57,11 +57,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796608792,
-        "narHash": "sha256-GpPmkfUR5ZbmqWsZDxECyMJoX4p47TdRM50KH8LALu0=",
+        "lastModified": 1797914225,
+        "narHash": "sha256-hnUUYpK+486HvLLAIXFiZRnkLihldkrXEnFz42rWR/8=",
         "owner": "ineptalchemist",
         "repo": "BONSAI",
-        "rev": "ec8b2befd777741433f7e80683fc1623f3297751",
+        "rev": "420091492101182fd5d8ba1d3d6cb65104f27079",
         "type": "github"
       },
       "original": {
@@ -200,11 +200,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796605316,
-        "narHash": "sha256-xQEjSqbWNqEcOpaOS7QmBRTrOxdUePHfTDIRoAPFSDc=",
+        "lastModified": 1797928935,
+        "narHash": "sha256-z2unnEbP5HsXNgBTJC2ccZ2rlmFLI+/U+8lIjk1TgXs=",
         "owner": "ineptalchemist",
         "repo": "codebuddy",
-        "rev": "1530cb5512d19ac1cbd987100fcdd5c396663f0e",
+        "rev": "a10a03fa36fe0df519b6eca4831a18b11709eecc",
         "type": "github"
       },
       "original": {
@@ -776,11 +776,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796605318,
-        "narHash": "sha256-Tb7dUrn4cJ1/Vzw0eFx89JRt9+qxXVt1Tl+yiXwxDPk=",
+        "lastModified": 1797928918,
+        "narHash": "sha256-F1l4Jt0gDgu9HOYOhwiUJgE4dn/i2L6GTgbxO2FcvSY=",
         "owner": "ineptalchemist",
         "repo": "notebuddy",
-        "rev": "a6cf209f34633c35d9f29434baa7dcbfd31ffa7b",
+        "rev": "880d213e1cefe6a93e896280c1e4480e817a0b64",
         "type": "github"
       },
       "original": {
@@ -962,11 +962,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796634332,
-        "narHash": "sha256-30OrGrlA2vnLqf0B/IxOdgOQPzzwacNF8tkHPUJtrkg=",
+        "lastModified": 1797928953,
+        "narHash": "sha256-xCue4koU0WbpydOhO9gYFxl0T0apqLPVsUgXfRS6REs=",
         "owner": "ineptalchemist",
         "repo": "ricebuddy",
-        "rev": "7fb91f14a65c40703f2497a1cb894c19414984c2",
+        "rev": "ea3be888a8513662a54efde8687169bc07bb9161",
         "type": "github"
       },
       "original": {
@@ -1028,11 +1028,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796605320,
-        "narHash": "sha256-Dklr836pjt1OuwyScU9N3jxYu0OcAIc/PqZzk+Eol3s=",
+        "lastModified": 1797929249,
+        "narHash": "sha256-zCNPSdK/AHGZ2ELSf47HOsfGaHzcc3c78+7VlhfNRaQ=",
         "owner": "ineptalchemist",
         "repo": "rootbuddy",
-        "rev": "60945506dcf0826fe1149071fc396d4168484a58",
+        "rev": "7f8b49c559cee3ac3474cf0ee5afcea1533fa704",
         "type": "github"
       },
       "original": {
@@ -1108,11 +1108,11 @@
         "zen-browser": "zen-browser"
       },
       "locked": {
-        "lastModified": 1798008405,
-        "narHash": "sha256-L+MqhRpCWAzdFnw9vPxO6zpT1KM+PpGYeOq3Npqlrmw=",
+        "lastModified": 1798010955,
+        "narHash": "sha256-vfoE/GOP0WGvGctys1HJX2SWkMPJUmhTRgqgUUHZG8Y=",
         "owner": "ineptalchemist",
         "repo": "sunflake",
-        "rev": "a22b38e188067352d8bc3f67271c190fa4bd4bf2",
+        "rev": "a90fc1f66e39b8460b2bc981b179abccafce922c",
         "type": "github"
       },
       "original": {
