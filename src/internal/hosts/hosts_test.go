@@ -188,6 +188,22 @@ func TestValidateRejectsBadMountPoints(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsLongPartitionLabels(t *testing.T) {
+	long := strings.Repeat("a", 37)
+	h := &Host{
+		DiskoConfig:     "d.nix",
+		HardwareConfig:  "h.nix",
+		PartitionLabels: []string{long},
+		Passwords:       "firstboot",
+		DesktopHome:     "user@tower-desktop",
+	}
+	got := (&Table{PrivateInputs: []string{"buddybox"}, Hosts: map[string]*Host{"tower": h}}).Validate()
+	want := []string{`host "tower": partitionLabels "` + long + `": longer than 36 characters (GPT limit)`}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("Validate() = %q, want %q", got, want)
+	}
+}
+
 func TestParseRefusesAnInvalidTable(t *testing.T) {
 	for _, in := range []string{`{`, `{"hosts": {}}`, `{"privateInputs": [], "hosts": {}}`} {
 		if _, err := Parse([]byte(in)); err == nil {

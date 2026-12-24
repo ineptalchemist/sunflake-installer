@@ -67,6 +67,10 @@ those.
 
 ## Verified facts (locked sunflake `8321b5b`, 2026-12-21)
 
+> Historical snapshot: the partition labels below (`disk-main-*`) were replaced
+> on 2026-12-23 by per-host labels (`sunflake-<host>-cryptroot` / `-vault`).
+> See `docs/partitioning.md` in sunflake for the current layout.
+
 - `boot.initrd.luks.devices`: `cryptroot` (no `noauto`), `vault`
   (`crypttabExtraOpts = [ "noauto" ]`), systemd stage 1.
 - Stage 1 crypttab (`initrd-crypttab`), exactly:

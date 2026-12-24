@@ -80,6 +80,14 @@ let
     self.installerIso;
   isoPath = "${iso}/iso/${iso.isoName}";
 
+  # Derive the expected tower-amd labels from the host table so the test
+  # notices if the contract and the installer drift apart.
+  towerAmdLabels = inputs.sunflake.installer.hosts.tower-amd.partitionLabels or [ ];
+  labelWithSuffix = suffix: lib.findFirst (label: lib.hasSuffix suffix label) "" towerAmdLabels;
+  espPartLabel = labelWithSuffix "-esp";
+  cryptrootPartLabel = labelWithSuffix "-cryptroot";
+  vaultPartLabel = labelWithSuffix "-vault";
+
   # The serial-first installer image of the LUKS lane: the same installer
   # build (same engine, same payload, same host table), with the kernel
   # console on the serial port from the first line and the full log level,
@@ -494,7 +502,7 @@ let
 
         `vault` must never be asked for; the caller asserts that over the
         whole log."""
-        prompt = r"Please enter passphrase for disk disk-main-cryptroot"
+        prompt = r"Please enter passphrase for disk " + re.escape(CRYPTROOT_LABEL)
         finished = r"Finished Cryptography Setup for cryptroot"
         pos = wait_raw(m, r"Cryptography Setup for cryptroot", 0, timeout)
         pos = wait_raw(m, prompt, pos, 120)
@@ -673,13 +681,16 @@ let
 
     with subtest("the installed system pins its boot and vault devices to this host's partition labels"):
         out, rc = sh(machine, "lsblk -no PARTLABEL /dev/vda1")
-        assert rc == 0 and out.strip() == "sunflake-tower-amd-esp", (
+        assert rc == 0 and out.strip() == ESP_LABEL, (
             f"the target ESP has the wrong partition label:\n{out}"
         )
+        # Read the target's files inside a chroot: /mnt/etc/fstab is an
+        # absolute symlink to /etc/static/fstab, which from the live ISO would
+        # resolve to the ISO's /etc instead of the target's.
         out, rc = sh(
             machine,
-            "grep -q '/dev/disk/by-partlabel/sunflake-tower-amd-esp' /mnt/etc/fstab && "
-            "grep -q '/dev/disk/by-partlabel/sunflake-tower-amd-vault' /mnt/etc/crypttab && echo pinned",
+            f"chroot /mnt /bin/sh -c \"grep -q '/dev/disk/by-partlabel/{ESP_LABEL}' /etc/fstab && "
+            f"grep -q '/dev/disk/by-partlabel/{VAULT_LABEL}' /etc/crypttab && echo pinned\"",
         )
         assert rc == 0 and "pinned" in out, f"fstab/crypttab do not use this host's partition labels:\n{out}"
 
@@ -712,7 +723,7 @@ let
         unlock_cryptroot(target, WRONG_CRYPTROOT, CRYPTROOT)
         transcript = console_text(target)
         assert "Cryptography Setup for vault" not in transcript, "the vault was asked for at boot"
-        assert "disk-main-vault" not in transcript, "the vault was asked for at boot"
+        assert VAULT_LABEL not in transcript, "the vault was asked for at boot"
 
     with subtest("/data is absent after boot: the vault stayed closed"):
         login_prompt(target, "user", USER_PASS)
@@ -801,7 +812,7 @@ let
                 # notice also quotes the prompt text without it.
                 pos = wait_raw(
                     target,
-                    r"🔐 Please enter passphrase for disk disk-main-vault \(vault\) on /data:",
+                    "🔐 Please enter passphrase for disk " + re.escape(VAULT_LABEL) + r" \(vault\) on /data:",
                     pos,
                     300,
                 )
@@ -960,6 +971,9 @@ let
           LUKS_ANSWERS = ${builtins.toJSON answers}
           CRYPTROOT = ${builtins.toJSON cryptrootPass}
           VAULT = ${builtins.toJSON vaultPass}
+          ESP_LABEL = ${builtins.toJSON espPartLabel}
+          CRYPTROOT_LABEL = ${builtins.toJSON cryptrootPartLabel}
+          VAULT_LABEL = ${builtins.toJSON vaultPartLabel}
           ROOT_PASS = ${builtins.toJSON rootPass}
           USER_PASS = ${builtins.toJSON userPass}
           WRONG_CRYPTROOT = ${builtins.toJSON wrongCryptrootPass}
@@ -993,9 +1007,14 @@ in
             assert rc == 0, f"sunflake-install hosts exited {rc}:\n{out}"
             assert '"tower-amd"' in out, f"no tower-amd in the host table:\n{out}"
             assert '"tower-amd-plain"' in out, f"no tower-amd-plain in the host table:\n{out}"
-            assert '"partitionLabels": ["sunflake-tower-amd-esp"' in out or '"sunflake-tower-amd-esp"' in out, (
-                f"the host table does not carry the planned partition labels:\n{out}"
-            )
+            assert (
+                '"partitionLabels":["sunflake-tower-amd-cryptroot","sunflake-tower-amd-esp","sunflake-tower-amd-vault"]'
+                in out
+            ), f"the tower-amd partition labels are not in the host table:\n{out}"
+            assert (
+                '"partitionLabels":["sunflake-tower-amd-plain-esp","sunflake-tower-amd-plain-root"]'
+                in out
+            ), f"the tower-amd-plain partition labels are not in the host table:\n{out}"
 
         with subtest("--dry-run prints the plan and exits 0"):
             sh(machine, ANSWERS)

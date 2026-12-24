@@ -123,6 +123,14 @@ let
         (lib.optional (lib.any (label: label == "") plannedLabels)
           "${name}: partitionLabels contains an empty label; every partition in _disko.nix must set an explicit label"
         )
+        (lib.optional
+          (lib.any (
+            label:
+            label != ""
+            && (lib.stringLength label > 36 || builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*" label == null)
+          ) plannedLabels)
+          "${name}: partitionLabels contains a label longer than 36 characters or with unsupported characters"
+        )
         (lib.optional (plannedLabels != actualLabels)
           "${name}: partitionLabels in the installer host table (${toString plannedLabels}) do not match _disko.nix (${toString actualLabels})"
         )

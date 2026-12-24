@@ -169,6 +169,9 @@ func (h *Host) validate() []string {
 		if !safePartLabel.MatchString(label) {
 			errs = append(errs, fmt.Sprintf("partitionLabels %q: use letters, digits, '.', '_' and '-'", label))
 		}
+		if len(label) > 36 {
+			errs = append(errs, fmt.Sprintf("partitionLabels %q: longer than 36 characters (GPT limit)", label))
+		}
 		if seenLabels[label] {
 			errs = append(errs, fmt.Sprintf("partitionLabels %q: listed twice", label))
 		}
