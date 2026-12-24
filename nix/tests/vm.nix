@@ -687,10 +687,12 @@ let
         # Read the target's files inside a chroot: /mnt/etc/fstab is an
         # absolute symlink to /etc/static/fstab, which from the live ISO would
         # resolve to the ISO's /etc instead of the target's.
+        # Use the target profile's grep by absolute path: the live ISO's PATH
+        # points at store paths that do not exist inside the chroot.
         out, rc = sh(
             machine,
-            f"chroot /mnt /bin/sh -c \"grep -q '/dev/disk/by-partlabel/{ESP_LABEL}' /etc/fstab && "
-            f"grep -q '/dev/disk/by-partlabel/{VAULT_LABEL}' /etc/crypttab && echo pinned\"",
+            f"chroot /mnt /bin/sh -c \"/nix/var/nix/profiles/system/sw/bin/grep -q '/dev/disk/by-partlabel/{ESP_LABEL}' /etc/fstab && "
+            f"/nix/var/nix/profiles/system/sw/bin/grep -q '/dev/disk/by-partlabel/{VAULT_LABEL}' /etc/crypttab && echo pinned\"",
         )
         assert rc == 0 and "pinned" in out, f"fstab/crypttab do not use this host's partition labels:\n{out}"
 
