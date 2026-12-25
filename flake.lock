@@ -924,22 +924,21 @@
       "inputs": {
         "nixpkgs": [
           "sunflake",
-          "caelestia",
           "nixpkgs"
         ]
       },
       "locked": {
         "lastModified": 1792651682,
         "narHash": "sha256-TiCGqLMpNIy7FERewgfKVluPsLVF96uc6x6xwZnMjdQ=",
-        "ref": "refs/heads/master",
+        "owner": "outfoxxed",
+        "repo": "quickshell",
         "rev": "9b0f339b19057f4731bf3b48293307d7ef241671",
-        "revCount": 879,
-        "type": "git",
-        "url": "https://git.outfoxxed.me/outfoxxed/quickshell"
+        "type": "github"
       },
       "original": {
-        "type": "git",
-        "url": "https://git.outfoxxed.me/outfoxxed/quickshell"
+        "owner": "outfoxxed",
+        "repo": "quickshell",
+        "type": "github"
       }
     },
     "ricebuddy": {
@@ -1108,11 +1107,11 @@
         "zen-browser": "zen-browser"
       },
       "locked": {
-        "lastModified": 1798072106,
-        "narHash": "sha256-UjPbCIZjHBDCXkLlES33r4FY3aLU2iuI+Ygcfju2724=",
+        "lastModified": 1798183331,
+        "narHash": "sha256-I/KEjQ6X0ZrWvlKiillPW+leRuo3GAYKT8P/jE8cUzw=",
         "owner": "ineptalchemist",
         "repo": "sunflake",
-        "rev": "ce0c2ced9640cd76601695f24a054c62718404ce",
+        "rev": "d13e1decb2035e323002bda34a54d8c91c3228e6",
         "type": "github"
       },
       "original": {
