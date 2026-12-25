@@ -1,8 +1,10 @@
 # The serial-first LUKS VM lane
 
-Status: **implemented 2026-12-21** (`installerTests.luks` in `nix/tests/vm.nix`).
-The acceptance contract is `sunflake-installer-luks-acceptance.md` (the
-contract card, `t_a7f2c669`); this note is how the VM proves it.
+Status: **implemented 2026-12-21; passed against the final ISO 2026-12-25**
+(`installerTests.luks` in `nix/tests/vm.nix`). The acceptance contract is
+`sunflake-installer-luks-acceptance.md` (the contract card, `t_a7f2c669`);
+this note is how the VM proves it. The final artifact hashes and hardware run
+are recorded in that note's Final verification section.
 
 ## Why a lane of its own
 
@@ -48,10 +50,10 @@ One test, `installerTests.luks`, in this order:
    is not open.
 5. **On-demand vault.** `systemctl start systemd-cryptsetup@vault.service`,
    then `mount /data`, with the vault passphrase; a file written there is read
-   back; then `umount /data` and `systemctl stop ...` close it again. If the
-   unit does not exist after switch-root (the contract card found no stage-2
-   `/etc/crypttab`), the test records that exact failure and fails, pointing at
-   the sunflake card `t_42a2dbda`.
+   back; then `umount /data` and `systemctl stop ...` close it again. The
+   installed system now has the stage-2 `/etc/crypttab` entry from sunflake's
+   storage policy, so the unit is instantiable; the test exercises the whole
+   sequence.
 6. **First-boot login.** `user` logs in with the installer's password and
    `/var/lib/sunflake/initial-passwords` is gone.
 7. **Reboot.** The disk boots again with the same single prompt and the same
@@ -86,15 +88,11 @@ There is one LUKS lane, against the real host closure; a reduced fixture
 would not prove that the installed `tower-amd` initrd and stage-2 storage
 policy behave as promised.
 
-## What the lane needs from sunflake
+## Sunflake prerequisites (landed)
 
-- **Vault unlock after switch-root** (`t_42a2dbda`): the installed system has
-  no stage-2 `/etc/crypttab`, and `systemd-cryptsetup@vault.service` is
-  generated from it only, so the documented
-  `systemctl start systemd-cryptsetup@vault.service` may have no unit after
-  boot. The lane asserts the documented command as a real action; if it
-  fails, the failure belongs to that sunflake card.
-- **Boot-prompt policy** (`t_9778daa1`): once the keymap / timeout / prompt
-  visibility policy lands, this lane is where it is exercised: one visible
-  prompt, a wrong passphrase retried rather than ending the boot, no timeout
-  while typing.
+- **Vault unlock after switch-root** (`t_42a2dbda`): stage 2 now has the vault
+  entry in `/etc/crypttab`, so `systemd-cryptsetup@vault.service` exists after
+  boot and the documented start/mount/umount/stop sequence passes in the lane.
+- **Boot-prompt policy** (`t_9778daa1`): the lane exercises one visible
+  `cryptroot` prompt, a wrong passphrase retried rather than ending the boot,
+  and no timeout while typing.
